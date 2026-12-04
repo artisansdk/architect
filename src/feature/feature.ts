@@ -2,7 +2,6 @@ import type { Class } from "../container/contract"
 import type { Bus } from "../events/bus"
 import { getContainer, make } from "../foundation/container"
 import Lottery from "../lottery/lottery"
-import LotteryFacade from "../support/facades/lottery"
 import { Signal } from "../support/signal"
 import { camel } from "../support/str"
 import Contract from "./contract"
@@ -136,22 +135,21 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     /**
      * Define a feature that picks one variant: equally from a list, or by weight from a map
      * (`{ a: 2, b: 1, c: 1 }`). The first pick is persisted like any feature; read it with `value()`.
-     * Needs the `"lottery"` binding from `FeatureProvider`.
      */
     variant<TScope = string>(
         name: string,
         variants: string[] | Record<string, number>,
         options?: FeatureOptions<TScope>,
     ): this {
-        return this.define(name, LotteryFacade.pick(variants), options)
+        return this.define(name, Lottery.pick(variants), options)
     }
 
     /**
      * Define a feature that is active for `percent`% of scopes, e.g. `rollout("modern-ui", 10)`.
-     * Shorthand for `define(name, Lottery.odds(percent, 100), options)`. Needs the `"lottery"` binding.
+     * Shorthand for `define(name, Lottery.odds(percent, 100), options)`.
      */
     rollout<TScope = string>(name: string, percent: number, options?: FeatureOptions<TScope>): this {
-        return this.define(name, LotteryFacade.odds(percent, 100), options)
+        return this.define(name, Lottery.odds(percent, 100), options)
     }
 
     /**
@@ -183,12 +181,19 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
      * A view of the same features for another scope, or several: `Feature.for("user:42")`, `Feature.for([a, b])`.
      * With multiple scopes, `active()` requires every scope and value reads throw.
      */
-    for(scope: unknown): Feature {
-        const view = new Feature(this.driver, scope, this.definitions, this.pending, this.driverName)
+    for(scope: unknown): this {
+        // Views keep the subclass, so its overrides apply to scoped checks too.
+        const view = new (this.constructor as typeof Feature)(
+            this.driver,
+            scope,
+            this.definitions,
+            this.pending,
+            this.driverName,
+        )
         view.scopeResolver = this.scopeResolver
         view.revision = this.revision
         view.befores = this.befores
-        return view
+        return view as this
     }
 
     /**

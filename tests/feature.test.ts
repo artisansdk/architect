@@ -112,6 +112,19 @@ describe("Features", () => {
         }
     })
 
+    test("for() views keep the subclass, and rollout() and variant() need no container", async () => {
+        class AppFeatures extends Features {
+            protected draw() {
+                return "drawn"
+            }
+        }
+        const features = new AppFeatures(new StoreDriver(new MemoryStoreAdapter())).rollout("ui", 10)
+        const view = features.for("user:1")
+        expect(view).toBeInstanceOf(AppFeatures)
+        expect(await view.value("ui")).toBe("drawn")
+        expect(await view.for("user:2").value("ui")).toBe("drawn")
+    })
+
     test("unknown features are false and not stored", async () => {
         const store = new MemoryStoreAdapter()
         const features = new Features(new StoreDriver(store))

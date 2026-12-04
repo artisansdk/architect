@@ -143,6 +143,11 @@
             "bun": "./src/support/facades/feature.ts",
             "default": "./dist/support/facades/feature.js"
         },
+        "./facades/lottery": {
+            "types": "./dist/support/facades/lottery.d.ts",
+            "bun": "./src/support/facades/lottery.ts",
+            "default": "./dist/support/facades/lottery.js"
+        },
         "./http/factory": {
             "types": "./dist/http/factory.d.ts",
             "bun": "./src/http/factory.ts",
@@ -412,6 +417,11 @@
             "types": "./dist/feature/contract.d.ts",
             "bun": "./src/feature/contract.ts",
             "default": "./dist/feature/contract.js"
+        },
+        "./feature/contracts/extracts-features": {
+            "types": "./dist/feature/contracts/extracts-features.d.ts",
+            "bun": "./src/feature/contracts/extracts-features.ts",
+            "default": "./dist/feature/contracts/extracts-features.js"
         },
         "./feature/contracts/driver": {
             "types": "./dist/feature/contracts/driver.d.ts",

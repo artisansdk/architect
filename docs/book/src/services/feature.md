@@ -141,7 +141,7 @@ Seeding with the feature name keeps a user's groups independent across features.
 
 To ramp a rollout from 10% to 50%, raise the odds and `purge()` the feature. Users with a per-user scope who were in the 10% stay in, because their seed doesn't change.
 
-The `Lottery` facade is bound as `"lottery"` by `FeatureProvider`. The class itself is still exported from `@artisansdk/architect` for use outside the container.
+The `Lottery` facade is bound as `"lottery"` by `FeatureProvider`. The class itself is still exported from `@artisansdk/architect`, and `rollout()` and `variant()` use it directly, so they work on a `Features` built without the container.
 
 ### Variants
 

@@ -13,10 +13,11 @@ A **Facade** is a static proxy that forwards calls to a service resolved from th
 | `Event` | `Bus` | 
 | `Log` | `LogManager` |
 | `Http` | `HttpFactory` |
-| `Feature` | `Features` (requires `FeatureProvider`) |
+| `Feature` | `FeatureManager` (requires `FeatureProvider`) |
+| `Lottery` | `Lottery` class (requires `FeatureProvider`) |
 
 ```typescript
-import { App, Config, Cache, Store, Event, Log, Http, Feature } from "@artisansdk/architect/support/facades"
+import { App, Config, Cache, Store, Event, Log, Http, Feature, Lottery } from "@artisansdk/architect/support/facades"
 ```
 
 ## Creating a custom facade

@@ -185,7 +185,7 @@ export function useFeatures(names: readonly string[] | Record<string, string>, s
     const revision = useSignal(features.changes())
     const list = Array.isArray(names) ? names : Object.values(names)
     const key = JSON.stringify(list)
-    const [checked, setChecked] = useState<{ key: string; values: boolean[] } | null>(null)
+    const [checked, setChecked] = useState<{ key: string; scope: unknown; values: boolean[] } | null>(null)
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: `revision` is the trigger to check again after the store changes.
     useEffect(() => {
@@ -193,14 +193,14 @@ export function useFeatures(names: readonly string[] | Record<string, string>, s
         const store = scope === undefined ? features : features.for(scope)
         const names = JSON.parse(key) as string[]
         void Promise.all(names.map((name) => store.active(name).catch(() => false))).then((values) => {
-            if (current) setChecked({ key, values })
+            if (current) setChecked({ key, scope, values })
         })
         return () => {
             current = false
         }
     }, [features, key, scope, revision])
 
-    // Values checked for a previous list of names don't apply to this one.
-    const values = checked?.key === key ? checked.values : list.map(() => false)
+    // Values checked for previous names or another scope don't apply to this render.
+    const values = checked?.key === key && checked.scope === scope ? checked.values : list.map(() => false)
     return Array.isArray(names) ? values : Object.fromEntries(Object.keys(names).map((alias, i) => [alias, values[i]]))
 }
