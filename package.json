@@ -193,10 +193,10 @@
             "bun": "./src/scheduler/provider.ts",
             "default": "./dist/scheduler/provider.js"
         },
-        "./feature/features": {
-            "types": "./dist/feature/features.d.ts",
-            "bun": "./src/feature/features.ts",
-            "default": "./dist/feature/features.js"
+        "./feature/feature": {
+            "types": "./dist/feature/feature.d.ts",
+            "bun": "./src/feature/feature.ts",
+            "default": "./dist/feature/feature.js"
         },
         "./feature/provider": {
             "types": "./dist/feature/provider.d.ts",
@@ -438,10 +438,10 @@
             "bun": "./src/feature/contracts/defines-features-externally.ts",
             "default": "./dist/feature/contracts/defines-features-externally.js"
         },
-        "./feature/contracts/feature-scope-serializeable": {
-            "types": "./dist/feature/contracts/feature-scope-serializeable.d.ts",
-            "bun": "./src/feature/contracts/feature-scope-serializeable.ts",
-            "default": "./dist/feature/contracts/feature-scope-serializeable.js"
+        "./feature/contracts/feature-scope-serializable": {
+            "types": "./dist/feature/contracts/feature-scope-serializable.d.ts",
+            "bun": "./src/feature/contracts/feature-scope-serializable.ts",
+            "default": "./dist/feature/contracts/feature-scope-serializable.js"
         },
         "./feature/contracts/feature-scopeable": {
             "types": "./dist/feature/contracts/feature-scopeable.d.ts",
