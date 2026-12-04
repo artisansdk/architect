@@ -228,6 +228,21 @@ describe("Feature driver contracts", () => {
     })
 })
 
+describe("StoreDriver writes", () => {
+    test("a read that starts during a write returns the written value instead of overwriting it", async () => {
+        const features = new Features(new StoreDriver(new MemoryStoreAdapter())).define("x", async () => {
+            await Bun.sleep(1)
+            return "resolved"
+        })
+        const write = features.activate("x", "forced")
+        const read = features.value("x")
+        await Promise.all([write, read])
+        expect(await read).toBe("forced")
+        features.flushCache()
+        expect(await features.value("x")).toBe("forced")
+    })
+})
+
 describe("RemoteDriver", () => {
     function remote(responses: Array<FeatureList | Error>, store = new MemoryStoreAdapter()) {
         const fetcher = mock(async (_scope: unknown): Promise<FeatureList> => {
@@ -299,6 +314,16 @@ describe("RemoteDriver", () => {
                 { feature: "checkout", scope: "user:1", value: "c" },
                 { feature: "beta", scope: "user:1", value: "c" },
             ],
+        ])
+    })
+
+    test("writes for the null scope stay on the device", async () => {
+        const saver = mock(async (_updates: FeatureUpdate[]) => {})
+        const features = new Features(new RemoteDriver(new MemoryStoreAdapter(), async () => [], saver))
+        await features.for([]).activate("beta")
+        await features.for([null, "user:1"]).activate("beta", "b")
+        expect(saver.mock.calls.map(([updates]) => updates)).toEqual([
+            [{ feature: "beta", scope: "user:1", value: "b" }],
         ])
     })
 

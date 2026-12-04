@@ -51,10 +51,20 @@ export default class StoreDriver implements Driver, CanListStoredFeatures, CanSe
         return pending
     }
 
-    async set(feature: string, scope: unknown, value: unknown): Promise<void> {
+    /**
+     * Writes are pending like resolutions, so a read that starts during the write returns the written value
+     * instead of resolving and overwriting it.
+     */
+    set(feature: string, scope: unknown, value: unknown): Promise<void> {
         const key = this.key(feature, scope)
-        await this.waitForResolution(key)
-        await this.store.set(key, value)
+        const write = this.waitForResolution(key).then(() => this.store.set(key, value))
+        const pending = write.then(() => value)
+        this.pending.set(key, pending)
+        const forget = () => {
+            if (this.pending.get(key) === pending) this.pending.delete(key)
+        }
+        void pending.then(forget, forget)
+        return write
     }
 
     async setAll(features: FeatureUpdate[]): Promise<void> {

@@ -53,12 +53,20 @@ export default class RemoteDriver
 
     async set(feature: string, scope: unknown, value: unknown): Promise<void> {
         await super.set(feature, scope, value)
-        await this.saver?.([{ feature, scope, value }])
+        await this.save([{ feature, scope, value }])
     }
 
     async setAll(features: FeatureUpdate[]): Promise<void> {
         await this.sync(features)
-        await this.saver?.(features)
+        await this.save(features)
+    }
+
+    /**
+     * Send client writes to the saver. The `null` scope (signed out) stays on the device.
+     */
+    protected async save(features: FeatureUpdate[]): Promise<void> {
+        const updates = features.filter(({ scope }) => scope !== null)
+        if (this.saver && updates.length) await this.saver(updates)
     }
 
     async sync(features: FeatureUpdate[]): Promise<void> {
