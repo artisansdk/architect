@@ -353,6 +353,21 @@ describe("FeatureProvider + Feature facade", () => {
         expect(await Feature.for(outOfRollout).active("modern-ui")).toBe(true)
     })
 
+    test("defined features are callable by camel-cased name", async () => {
+        boot()
+        Feature.define("modern-ui", (scope: string) => scope === "user:1")
+        Feature.define("dark_mode", true)
+        Feature.define("active", false) // members win over shortcuts
+
+        expect(await Feature.darkMode()).toBe(true)
+        expect(await Feature.for("user:1").modernUi()).toBe(true)
+        expect(await Feature.for("user:2").modernUi()).toBe(false)
+        expect(await Feature.active("dark_mode")).toBe(true)
+        expect(Feature.unknownThing).toBeUndefined()
+        // Not thenable, so awaiting the manager or a view returns it instead of calling a shortcut.
+        expect(await Feature.for("user:1")).toBeInstanceOf(Features)
+    })
+
     test("feature.store picks the store driver", async () => {
         const container = boot({ store: { driver: "memory" }, feature: { store: "indexed" } })
         const store = container.make<StoreManager>("store")

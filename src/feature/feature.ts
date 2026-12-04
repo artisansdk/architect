@@ -4,6 +4,7 @@ import { getContainer, make } from "../foundation/container"
 import Lottery from "../lottery/lottery"
 import LotteryFacade from "../support/facades/lottery"
 import { Signal } from "../support/signal"
+import { camel } from "../support/str"
 import Contract from "./contract"
 import type { CanListStoredFeatures } from "./contracts/can-list-stored-features"
 import type { CanSetManyFeaturesForScopes, FeatureUpdate } from "./contracts/can-set-many-features-for-scopes"
@@ -32,6 +33,21 @@ export interface FeatureOptions<TScope = string> {
      * Runs on every read ahead of the stored value; a value it returns wins and is never stored.
      */
     before?: (scope: TScope, feature: string) => unknown
+}
+
+/**
+ * Make each feature defined on `store()` callable by its camel-cased name: `fooBar()` for `"foo-bar"` or
+ * `"foo_bar"` is `active("foo-bar")`. Existing members always win, and other names stay `undefined`.
+ */
+export function withShortcuts<T extends object>(target: T, store: () => Feature): T {
+    return new Proxy(target, {
+        get(target, prop, receiver) {
+            if (typeof prop !== "string" || prop in target) return Reflect.get(target, prop, receiver)
+            const features = store()
+            const name = features.defined().find((name) => camel(name) === prop)
+            return name === undefined ? undefined : () => features.active(name)
+        },
+    })
 }
 
 type FeatureDriver = Driver &
@@ -70,6 +86,8 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         this.scope = scope === undefined ? undefined : Array.isArray(scope) ? scope : [scope]
         this.definitions = definitions
         this.pending = pending
+        // biome-ignore lint/correctness/noConstructorReturn: the proxy adds a shortcut per defined feature.
+        return withShortcuts(this, () => this)
     }
 
     /**

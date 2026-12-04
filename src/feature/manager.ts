@@ -9,12 +9,12 @@ import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import type { ExtractsFeatures, FeatureList } from "./contracts/extracts-features"
 import StoreDriver from "./drivers/store"
 import JsonApiUserFeatures from "./extractors/json-api-user"
-import { Feature, type FeatureOptions, type Resolver } from "./feature"
+import { Feature, type FeatureOptions, type Resolver, withShortcuts } from "./feature"
 
 /**
  * Feature stores by name, as in Pennant's `FeatureManager`. A store is created on first use,
  * from a driver registered with `extend()` or else the store driver of the same name.
- * Every other call goes to the default store.
+ * Every other call goes to the default store, including shortcuts: `Feature.fooBar()` for a defined `"foo-bar"`.
  */
 export default class FeatureManager {
     protected stores = new Map<string, Feature>()
@@ -27,7 +27,10 @@ export default class FeatureManager {
         protected storeManager: StoreManager,
         protected defaultStore: string,
         protected config: ConfigRepository,
-    ) {}
+    ) {
+        // biome-ignore lint/correctness/noConstructorReturn: the proxy adds a shortcut per defined feature.
+        return withShortcuts(this, () => this.store())
+    }
 
     /**
      * The default store is `feature.store`, or else the active store driver.

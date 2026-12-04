@@ -166,6 +166,19 @@ await Feature.unless(
 )
 ```
 
+### Shortcuts
+
+Each feature defined with `define()`, `variant()` or `rollout()` is also a method named in camel case, which returns `active()`:
+
+```typescript
+Feature.define("modern-ui", ...) // or "modern_ui"
+
+await Feature.modernUi() // same as Feature.active("modern-ui")
+await Feature.for(user).modernUi()
+```
+
+Use `value()` to read a variant. Existing methods win, so a feature named `active` is only reachable as `active("active")`. Server-owned features aren't defined on the client, so check them by name. The `Feature` facade accepts any method name, so shortcuts type-check there; on a `Features` or `FeatureManager` instance, TypeScript doesn't know them.
+
 `unless()` runs its first callback when the feature is inactive. Its optional second callback receives the active feature value. Like `when()`, it returns the selected callback's result, or `undefined` when no callback matches.
 
 Both methods pass the current scoped `Features` object to callbacks: `(value, features)` when active and `(features)` when inactive. `unless()` delegates to `when()` with the callbacks swapped.
