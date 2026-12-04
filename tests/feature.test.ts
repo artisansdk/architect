@@ -63,6 +63,55 @@ describe("Features", () => {
         expect(values).toEqual([1, 1, 1])
     })
 
+    test("before() overrides the stored value on every read without being stored", async () => {
+        const store = new MemoryStoreAdapter()
+        let preference: "modern" | "classic" | undefined
+        class ModernUi extends FeatureContract {
+            before = () => (preference ? preference === "modern" : undefined)
+            resolve = mock(() => "rolled-out")
+        }
+        const definition = new ModernUi()
+        const features = new Features(new StoreDriver(store)).define("modern-ui", definition)
+        const user = features.for("user:1")
+
+        preference = "classic"
+        expect(await user.value("modern-ui")).toBe(false)
+        expect(definition.resolve).not.toHaveBeenCalled()
+        expect(await store.keys()).toEqual([])
+
+        preference = undefined // no preference: the rollout decides, once
+        expect(await user.value("modern-ui")).toBe("rolled-out")
+        preference = "classic" // reverting takes effect on the next read
+        expect(await user.value("modern-ui")).toBe(false)
+        preference = undefined
+        expect(await user.value("modern-ui")).toBe("rolled-out")
+        expect(await store.get("feature:modern-ui:user:1")).toBe("rolled-out")
+
+        // refresh() tells subscribers to check again but keeps the stored rollout.
+        const revision = features.changes().get()
+        features.refresh()
+        expect(features.changes().get()).toBe(revision + 1)
+        expect(await user.value("modern-ui")).toBe("rolled-out")
+        expect(definition.resolve).toHaveBeenCalledTimes(1)
+
+        // Like resolvers, a before() without a scope parameter also runs for the null scope (signed out).
+        preference = "modern"
+        expect(await features.for(null).value("modern-ui")).toBe(true)
+        features.define("scoped", definition, { before: (scope: string) => scope === "user:1" })
+        expect(await features.for(null).value("scoped")).toBe(false)
+        expect(await features.for("user:1").value("scoped")).toBe(true)
+    })
+
+    test("a class's resolve() may return a Lottery, seeded by feature and scope like a lottery definition", async () => {
+        class Rollout extends FeatureContract {
+            resolve = () => Lottery.odds(1, 2)
+        }
+        const features = new Features(new StoreDriver(new MemoryStoreAdapter())).define("new-ui", new Rollout())
+        for (const id of ["user:1", "user:2", "user:3", "user:4", "user:5", "user:6"]) {
+            expect(await features.for(id).value("new-ui")).toBe(Lottery.odds(1, 2).draw(`new-ui:${id}`))
+        }
+    })
+
     test("unknown features are false and not stored", async () => {
         const store = new MemoryStoreAdapter()
         const features = new Features(new StoreDriver(store))
@@ -282,6 +331,26 @@ describe("FeatureProvider + Feature facade", () => {
         expect(await container.make<StoreManager>("store").driver().get("feature:checkout:global")).toBe(first)
         for (let i = 0; i < 20; i++) expect(await Feature.value("checkout")).toBe(first)
         expect(await Feature.for(null).value("checkout")).toBe(false)
+    })
+
+    test("Feature.rollout() is active for a percentage of scopes, with a preference applied by before", async () => {
+        boot()
+        let ui: string | undefined
+        Feature.rollout("modern-ui", 30, { before: () => (ui ? ui === "modern" : undefined) })
+        const ids = Array.from({ length: 2000 }, (_, i) => `user:${i}`)
+        const active = await Promise.all(ids.map((id) => Feature.for(id).active("modern-ui")))
+        const share = active.filter(Boolean).length / ids.length
+        expect(share).toBeGreaterThan(0.27)
+        expect(share).toBeLessThan(0.33)
+
+        const inRollout = ids[active.indexOf(true)]
+        const outOfRollout = ids[active.indexOf(false)]
+        expect(await Feature.for(inRollout).active("modern-ui")).toBe(true)
+        expect(await Feature.for(outOfRollout).active("modern-ui")).toBe(false)
+        ui = "classic"
+        expect(await Feature.for(inRollout).active("modern-ui")).toBe(false)
+        ui = "modern"
+        expect(await Feature.for(outOfRollout).active("modern-ui")).toBe(true)
     })
 
     test("feature.store picks the store driver", async () => {

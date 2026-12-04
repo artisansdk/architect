@@ -24,6 +24,15 @@ export type Resolver<T = unknown, TScope = string> =
     | Contract<TScope>
     | Lottery
 
+type Before = (scope: unknown, feature: string) => unknown
+
+export interface FeatureOptions<TScope = string> {
+    /**
+     * Runs on every read ahead of the stored value; a value it returns wins and is never stored.
+     */
+    before?: (scope: TScope, feature: string) => unknown
+}
+
 type FeatureDriver = Driver &
     Partial<CanListStoredFeatures & CanSetManyFeaturesForScopes & DefinesFeaturesExternally & HasFlushableCache>
 
@@ -38,6 +47,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     protected pending: Map<string, Promise<unknown>>
     protected scopeResolver?: (driver: string) => unknown
     protected revision = new Signal(0)
+    protected befores = new Map<string, Before>()
 
     /**
      * @param scope the scope(s) to check, defaults to global or the scope returned from `resolveScopeUsing()`.
@@ -63,10 +73,20 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
      * For any other scope it draws from a hash of the feature name and scope, so a user gets
      * the same result on every device.
      *
+     * A resolver may also return a `Lottery`, which is drawn the same way.
+     *
+     * `options.before`, or a class's `before()`, runs on every read ahead of the stored value, e.g. to apply
+     * a user's preference. A value it returns wins and is never stored; `null` or `undefined` falls through.
+     *
      * A `null` scope resolves to `false` without calling a lottery, a class instance, or a resolver that
      * declares a scope parameter. Give the parameter a default (`(user = null) => ...`) to receive `null`.
+     * `before` follows the same rule.
      */
-    define<T = unknown, TScope = string>(name: string, resolver: Resolver<T, TScope> = true as T): this {
+    define<T = unknown, TScope = string>(
+        name: string,
+        resolver: Resolver<T, TScope> = true as T,
+        options: FeatureOptions<TScope> = {},
+    ): this {
         this.definitions.set(name, resolver)
         const nullSafe =
             !(resolver instanceof Contract || resolver instanceof Lottery) &&
@@ -74,10 +94,15 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         const resolve = this.resolverFor(name, resolver as Resolver)
         this.driver.define(name, async (scope) => {
             if (scope === null && !nullSafe) return false
-            const value = (await resolve(scope)) ?? false
+            let value = await resolve(scope)
+            if (value instanceof Lottery) value = this.draw(value, name, scope)
+            value ??= false
             this.dispatch(new FeatureResolved(name, scope, value))
             return value
         })
+        const before = options.before ?? (resolver instanceof Contract ? resolver.before?.bind(resolver) : undefined)
+        if (before) this.befores.set(name, before as Before)
+        else this.befores.delete(name)
         this.flush(name)
         this.changed()
         return this
@@ -88,8 +113,20 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
      * (`{ a: 2, b: 1, c: 1 }`). The first pick is persisted like any feature; read it with `value()`.
      * Needs the `"lottery"` binding from `FeatureProvider`.
      */
-    variant(name: string, variants: string[] | Record<string, number>): this {
-        return this.define(name, LotteryFacade.pick(variants))
+    variant<TScope = string>(
+        name: string,
+        variants: string[] | Record<string, number>,
+        options?: FeatureOptions<TScope>,
+    ): this {
+        return this.define(name, LotteryFacade.pick(variants), options)
+    }
+
+    /**
+     * Define a feature that is active for `percent`% of scopes, e.g. `rollout("modern-ui", 10)`.
+     * Shorthand for `define(name, Lottery.odds(percent, 100), options)`. Needs the `"lottery"` binding.
+     */
+    rollout<TScope = string>(name: string, percent: number, options?: FeatureOptions<TScope>): this {
+        return this.define(name, LotteryFacade.odds(percent, 100), options)
     }
 
     /**
@@ -125,6 +162,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         const view = new Feature(this.driver, scope, this.definitions, this.pending, this.driverName)
         view.scopeResolver = this.scopeResolver
         view.revision = this.revision
+        view.befores = this.befores
         return view
     }
 
@@ -139,10 +177,22 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
 
     /**
      * Read a feature for one scope, converting the scope with `toFeatureIdentifier()` first.
-     * Concurrent reads of the same feature and scope share one pending resolution.
      */
-    protected get(name: string, raw: unknown): Promise<unknown> {
+    protected async get(name: string, raw: unknown): Promise<unknown> {
         const scope = resolveScope(raw, this.driverName)
+        const before = this.befores.get(name)
+        // `before` runs on every read, ahead of the cache and the driver, so its value is never stored.
+        if (before && (scope !== null || before.length === 0)) {
+            const value = await before(scope, name)
+            if (value != null) return value
+        }
+        return this.cached(name, scope)
+    }
+
+    /**
+     * The driver's value for a resolved scope. Concurrent reads share one pending resolution.
+     */
+    protected cached(name: string, scope: unknown): Promise<unknown> {
         const key = this.key(name, scope)
         let pending = this.pending.get(key)
         // Share the first resolution across all views of this scope.
@@ -367,6 +417,14 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     }
 
     /**
+     * Tell subscribers to `changes()` (e.g. React's `useFeature`) to check again, without clearing any cache.
+     * Call it when something `before()` reads, such as a user's preference, changes.
+     */
+    refresh(): void {
+        this.changed()
+    }
+
+    /**
      * A counter shared by every view of this store, bumped after each definition, write, or cache flush,
      * so a UI knows to check its features again (e.g. React's `useFeature`).
      */
@@ -407,12 +465,17 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
      */
     protected resolverFor(name: string, resolver: Resolver): (scope: unknown) => unknown {
         if (resolver instanceof Contract) return (scope) => resolver.resolve(scope, name)
-        if (resolver instanceof Lottery) {
-            return (scope) => resolver.draw(scope === "global" ? undefined : `${name}:${serializeScope(scope)}`)
-        }
+        if (resolver instanceof Lottery) return (scope) => this.draw(resolver, name, scope)
         return typeof resolver === "function"
             ? (scope) => (resolver as (scope: unknown, feature: string) => unknown)(scope, name)
             : () => resolver
+    }
+
+    /**
+     * Draw a lottery at random for the `"global"` scope, or seeded by the feature name and scope for any other.
+     */
+    protected draw(lottery: Lottery, name: string, scope: unknown): unknown {
+        return lottery.draw(scope === "global" ? undefined : `${name}:${serializeScope(scope)}`)
     }
 
     /**

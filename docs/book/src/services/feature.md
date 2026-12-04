@@ -22,7 +22,7 @@ import { Feature, Lottery } from "@artisansdk/architect/facades"
 
 boot() {
   Feature.define("dark-mode", true) // static value
-  Feature.define("new-checkout", Lottery.odds(1, 10)) // 10% rollout
+  Feature.rollout("new-checkout", 10) // 10% rollout, same as define(name, Lottery.odds(10, 100))
   Feature.variant("checkout-variant", ["a", "b"]) // A/B variant
   Feature.variant("pricing-page", { a: 2, b: 1, c: 1 }) // weighted variants: a 50%, b 25%, c 25%
   Feature.define("beta", (scope) => scope.startsWith("staff:"))  // scope-aware
@@ -90,6 +90,58 @@ Feature.define("new-api", (scope) => instance.resolve(scope))
 
 Feature checks use string names, so register the resolver with `define()` as shown above. A class that extends `FeatureContract` can be defined directly, `Feature.define("new-api", Feature.instance(NewApi))`; its `resolve(scope, feature)` receives the feature name second.
 
+### Preferences and rollouts with `before()`
+
+Some features depend on a user's choice as well as a rollout. Take a modern interface that replaces the classic one: at first users opt in, then it rolls out to 10% of users, and anyone can switch back to classic. That is three separate decisions:
+
+- **Preference**: what the user chose in your settings module. It can change at any time, so it must never be stored as the feature's value.
+- **Rollout eligibility**: whether a user without a preference gets the feature. Decided once and stored, so it stays stable.
+- **Selection**: the value the feature reads, which is the preference when there is one and the rollout otherwise.
+
+Pass a `before` option to keep them apart. It runs on **every** read, ahead of the stored value. Return a value to use it; it is never stored, cached or reported with `FeatureResolved`. Return `null` or `undefined` to fall through to the stored value, or to the resolver when there is none:
+
+```typescript
+import { Feature } from "@artisansdk/architect/facades"
+
+Feature.rollout("modern-ui", 10, {
+  // Preference: read from the settings module on every check, never stored.
+  before: () => {
+    const ui = Settings.get("ui") // "modern" | "classic" | undefined
+    if (ui) return ui === "modern"
+  },
+})
+```
+
+- **Opt-in phase**: `Feature.define("modern-ui", false, { before })`, so only users who chose "modern" see it.
+- **10% rollout**: switch to `Feature.rollout("modern-ui", 10, { before })`. Each user's draw is seeded by the feature and user, so it is stable on every device. Raise the percentage and `purge("modern-ui")` to widen it; users already in stay in.
+- **Reverting**: a user who picks "classic" gets it on the next check. Their stored rollout result is kept, so clearing the preference returns them to it.
+
+`define()` and `variant()` take the same option, so a user can also pick a variant in settings. A feature class can implement `before(scope, feature)` instead, and its `resolve()` may return a `Lottery`, which is seeded the same way:
+
+```typescript
+import { FeatureContract } from "@artisansdk/architect"
+import { Feature, Lottery } from "@artisansdk/architect/facades"
+
+class ModernUi extends FeatureContract {
+  constructor(protected settings: SettingsService) {
+    super()
+  }
+
+  before() {
+    const ui = this.settings.get("ui")
+    if (ui) return ui === "modern"
+  }
+
+  resolve() {
+    return Lottery.odds(10, 100)
+  }
+}
+
+Feature.define("modern-ui", Feature.instance(ModernUi))
+```
+
+Preferences stay in your settings module; the feature only reads them. Like a resolver, `before` is not called for the `null` scope (signed out) when it declares a scope parameter; without one, as above, it applies to signed-out users too. `getAll()` reads stored values without it. When a preference changes, call `Feature.refresh()` so `useFeature()` and other `Feature.changes()` subscribers check again. Unlike `flushCache()`, it keeps cached values and never refetches from `FeatureRemoteDriver`.
+
 `Feature.instance("new-api")` returns the registered resolver itself. Static definitions are returned as functions that return the defined value. An unknown name produces a function returning that name. Calling these implementations directly bypasses feature storage and caching.
 
 ## Checking features
@@ -124,7 +176,7 @@ Both methods pass the current scoped `Features` object to callbacks: `(value, fe
 
 ### In React
 
-`useFeature(name, scope?)` from `@artisansdk/architect/react` returns whether a feature is active and re-renders when it changes: after a response sync, an Echo push, `activate()`, `flushCache()`, or any other write to the default store. It returns `false` until the first check finishes, so gated UI stays hidden until access is known:
+`useFeature(name, scope?)` from `@artisansdk/architect/react` returns whether a feature is active and re-renders when it changes: after a response sync, an Echo push, `activate()`, `flushCache()`, `refresh()`, or any other write to the default store. It returns `false` until the first check finishes, so gated UI stays hidden until access is known:
 
 ```tsx
 import { useFeature } from "@artisansdk/architect/react"

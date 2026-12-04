@@ -9,7 +9,7 @@ import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import type { ExtractsFeatures, FeatureList } from "./contracts/extracts-features"
 import StoreDriver from "./drivers/store"
 import JsonApiUserFeatures from "./extractors/json-api-user"
-import { Feature, type Resolver } from "./feature"
+import { Feature, type FeatureOptions, type Resolver } from "./feature"
 
 /**
  * Feature stores by name, as in Pennant's `FeatureManager`. A store is created on first use,
@@ -115,12 +115,24 @@ export default class FeatureManager {
         for (const store of this.stores.values()) store.flushCache()
     }
 
-    define<T = unknown, TScope = string>(name: string, resolver?: Resolver<T, TScope>): Feature {
-        return this.store().define(name, resolver)
+    define<T = unknown, TScope = string>(
+        name: string,
+        resolver?: Resolver<T, TScope>,
+        options?: FeatureOptions<TScope>,
+    ): Feature {
+        return this.store().define(name, resolver, options)
     }
 
-    variant(name: string, variants: string[] | Record<string, number>): Feature {
-        return this.store().variant(name, variants)
+    variant<TScope = string>(
+        name: string,
+        variants: string[] | Record<string, number>,
+        options?: FeatureOptions<TScope>,
+    ): Feature {
+        return this.store().variant(name, variants, options)
+    }
+
+    rollout<TScope = string>(name: string, percent: number, options?: FeatureOptions<TScope>): Feature {
+        return this.store().rollout(name, percent, options)
     }
 
     instance<T extends Contract<never>>(feature: Class<T>): T
@@ -203,6 +215,10 @@ export default class FeatureManager {
 
     purge(names?: string | string[] | null): Promise<void> {
         return this.store().purge(names)
+    }
+
+    refresh(): void {
+        this.store().refresh()
     }
 
     changes(): Signal<number> {
