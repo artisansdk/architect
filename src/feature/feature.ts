@@ -1,5 +1,6 @@
 import type { Class } from "../container/contract"
-import { make } from "../foundation/container"
+import type { Bus } from "../events/bus"
+import { getContainer, make } from "../foundation/container"
 import Lottery from "../lottery/lottery"
 import LotteryFacade from "../support/facades/lottery"
 import { Signal } from "../support/signal"
@@ -10,6 +11,11 @@ import type { DefinesFeaturesExternally } from "./contracts/defines-features-ext
 import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import { type FeatureList, toFeatureValues } from "./contracts/extracts-features"
 import type { HasFlushableCache } from "./contracts/has-flushable-cache"
+import AllFeaturesPurged from "./events/all-features-purged"
+import FeatureDeleted from "./events/feature-deleted"
+import FeatureResolved from "./events/feature-resolved"
+import FeatureUpdated from "./events/feature-updated"
+import FeatureUpdatedForAllScopes from "./events/feature-updated-for-all-scopes"
 import { resolveScope, serializeScope } from "./scope"
 
 export type Resolver<T = unknown, TScope = string> =
@@ -66,7 +72,12 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
             !(resolver instanceof Contract || resolver instanceof Lottery) &&
             (typeof resolver !== "function" || (resolver as () => unknown).length === 0)
         const resolve = this.resolverFor(name, resolver as Resolver)
-        this.driver.define(name, (scope) => (scope === null && !nullSafe ? false : resolve(scope)))
+        this.driver.define(name, async (scope) => {
+            if (scope === null && !nullSafe) return false
+            const value = (await resolve(scope)) ?? false
+            this.dispatch(new FeatureResolved(name, scope, value))
+            return value
+        })
         this.flush(name)
         this.changed()
         return this
@@ -241,7 +252,14 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         return this.activate(names, false)
     }
 
-    async setAll(features: FeatureUpdate[]): Promise<void> {
+    setAll(features: FeatureUpdate[]): Promise<void> {
+        return this.write(features, true)
+    }
+
+    /**
+     * Set each value, dispatching `FeatureUpdated` unless the values came from the server.
+     */
+    protected async write(features: FeatureUpdate[], notify: boolean): Promise<void> {
         const updates = features.map((update) => ({
             ...update,
             scope: resolveScope(update.scope, this.driverName),
@@ -254,6 +272,9 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
                     await this.driver.set(feature, scope, value)
                 }
             }
+            if (notify)
+                for (const { feature, scope, value } of updates)
+                    this.dispatch(new FeatureUpdated(feature, scope, value))
         } finally {
             for (const { feature, scope } of updates) this.pending.delete(this.key(feature, scope))
             this.changed()
@@ -268,12 +289,13 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     async sync(features: FeatureList): Promise<void> {
         const values = toFeatureValues(features)
         const scopes = this.scopes()
-        await this.setAll(
+        await this.write(
             Object.entries(values).flatMap(([feature, value]) => scopes.map((scope) => ({ feature, scope, value }))),
+            false,
         )
         const defined = new Set(this.defined())
         const revoked = (await this.stored()).filter((name) => !Object.hasOwn(values, name) && !defined.has(name))
-        if (revoked.length) await this.forget(revoked)
+        if (revoked.length) await this.remove(revoked, false)
     }
 
     /**
@@ -283,6 +305,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         for (const name of Array.isArray(names) ? names : [names]) {
             try {
                 await this.driver.setForAllScopes(name, value)
+                this.dispatch(new FeatureUpdatedForAllScopes(name, value))
             } finally {
                 this.flush(name)
                 this.changed()
@@ -297,13 +320,21 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     /**
      * Drop the stored value for each scope so it re-resolves on next read.
      */
-    async forget(names: string | string[]): Promise<void> {
+    forget(names: string | string[]): Promise<void> {
+        return this.remove(names, true)
+    }
+
+    /**
+     * Drop stored values, dispatching `FeatureDeleted` unless the server revoked them.
+     */
+    protected async remove(names: string | string[], notify: boolean): Promise<void> {
         const scopes = this.scopes().map((scope) => resolveScope(scope, this.driverName))
         try {
             for (const name of Array.isArray(names) ? names : [names]) {
                 for (const scope of scopes) {
                     try {
                         await this.driver.delete(name, scope)
+                        if (notify) this.dispatch(new FeatureDeleted(name, scope))
                     } finally {
                         this.pending.delete(this.key(name, scope))
                     }
@@ -321,6 +352,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         const features = names == null ? null : Array.isArray(names) ? names : [names]
         try {
             await this.driver.purge(features)
+            this.dispatch(new AllFeaturesPurged(features))
         } finally {
             if (features === null) this.pending.clear()
             else for (const name of features) this.flush(name)
@@ -381,6 +413,15 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         return typeof resolver === "function"
             ? (scope) => (resolver as (scope: unknown, feature: string) => unknown)(scope, name)
             : () => resolver
+    }
+
+    /**
+     * Dispatch a feature event when the `"events"` bus is bound. Listeners are not awaited, so a slow
+     * listener (e.g. one posting to the server) never delays a check; a rejection surfaces as unhandled.
+     */
+    protected dispatch(event: object): void {
+        const container = getContainer()
+        if (container?.has("events")) void container.make<Bus>("events").dispatch(event)
     }
 
     protected changed(): void {

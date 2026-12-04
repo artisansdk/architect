@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import ConfigRepository from "@/config/repository"
 import BuiltinContainer from "@/container/adapters/builtin"
+import { Bus } from "@/events/bus"
 import FeatureContract from "@/feature/contract"
 import StoreDriver from "@/feature/drivers/store"
+import AllFeaturesPurged from "@/feature/events/all-features-purged"
+import FeatureDeleted from "@/feature/events/feature-deleted"
+import FeatureResolved from "@/feature/events/feature-resolved"
+import FeatureUpdated from "@/feature/events/feature-updated"
+import FeatureUpdatedForAllScopes from "@/feature/events/feature-updated-for-all-scopes"
 import { Feature as Features } from "@/feature/feature"
 import FeatureManager from "@/feature/manager"
 import { FeatureProvider } from "@/feature/provider"
@@ -593,10 +599,78 @@ describe("FeatureProvider HTTP sync", () => {
         expect((await http.get("https://api.test/user")).status()).toBe(200)
     })
 
+    test("syncResponsesWhen() picks the responses to check", async () => {
+        const { http, features } = boot()
+        const body = { data: { type: "users", id: "1", attributes: { features: ["scanner"] } } }
+        http.fake({ "*/user": body, "*/users/2": body })
+        features.syncResponsesWhen((response) => response.request.url.endsWith("/user"))
+
+        await http.get("https://api.test/users/2")
+        expect(await features.active("scanner")).toBe(false)
+        await http.get("https://api.test/user")
+        expect(await features.active("scanner")).toBe(true)
+    })
+
+    test("extractFeaturesUsing() takes a function", async () => {
+        const { http, features } = boot()
+        features.extractFeaturesUsing((body) => (body as { flags?: string[] }).flags)
+        http.fake({ "*/me": { flags: ["beta"] } })
+        await http.get("https://api.test/me")
+        expect(await features.active("beta")).toBe(true)
+    })
+
     test("response syncing is off unless feature.sync is true", async () => {
         const { http, features } = boot({})
         http.fake({ "*/user": { data: { type: "users", id: "1", attributes: { features: ["scanner"] } } } })
         await http.get("https://api.test/user")
         expect(await features.active("scanner")).toBe(false)
+    })
+})
+
+describe("events", () => {
+    afterEach(() => setContainer(null))
+
+    function listen() {
+        const container = new BuiltinContainer()
+        const bus = new Bus()
+        container.instance("events", bus)
+        setContainer(container)
+        const events: object[] = []
+        bus.listen("*", (event) => void events.push(event as object))
+        return events
+    }
+
+    test("resolving, writing and dropping features dispatch Pennant's events", async () => {
+        const events = listen()
+        const features = new Features(new StoreDriver(new MemoryStoreAdapter())).define(
+            "beta",
+            (scope: string) => scope,
+        )
+
+        await features.for("user:1").value("beta")
+        await features.for("user:1").value("beta") // stored: no second FeatureResolved
+        await features.for("user:1").activate("beta", "b")
+        await features.activateForEveryone("beta", false)
+        await features.for("user:1").forget("beta")
+        await features.purge()
+        await Bun.sleep(0)
+
+        expect(events).toStrictEqual([
+            new FeatureResolved("beta", "user:1", "user:1"),
+            new FeatureUpdated("beta", "user:1", "b"),
+            new FeatureUpdatedForAllScopes("beta", false),
+            new FeatureDeleted("beta", "user:1"),
+            new AllFeaturesPurged(null),
+        ])
+    })
+
+    test("sync() dispatches nothing, so server values are not echoed back", async () => {
+        const events = listen()
+        const features = new Features(new StoreDriver(new MemoryStoreAdapter()))
+        await features.sync(["a", "b"])
+        await features.sync(["a"]) // revokes b
+        await Bun.sleep(0)
+        expect(events).toEqual([])
+        expect(await features.active("b")).toBe(false)
     })
 })

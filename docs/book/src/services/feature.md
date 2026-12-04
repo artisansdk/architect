@@ -217,7 +217,30 @@ Don't `define()` a server-owned feature on the client: the server could still gr
 
 ### Syncing from responses
 
-Set `feature.sync` to `true` and, with `FeatureProvider` booted and the `"http"` binding from `defaultProviders`, every JSON response from Architect's HTTP client is checked for features. They are synced before the response is returned, so access is gained or lost on the next request, whichever endpoint it hits. A sync that fails is logged and never fails the request. It is off by default; without it, call `Feature.syncResponse()` yourself where you want it.
+Response syncing is off by default. Turn it on in config:
+
+```typescript
+// config/feature.ts
+export default {
+  sync: true,
+}
+```
+
+With `FeatureProvider` booted and the `"http"` binding from `defaultProviders`, every JSON response from Architect's HTTP client is then checked for features. They are synced before the response is returned, so access is gained or lost on the next request, whichever endpoint it hits. A sync that fails is logged and never fails the request. Leave it off to call `Feature.syncResponse()` yourself where you want it.
+
+Two handlers control it: `syncResponsesWhen()` picks **which** responses are checked, and `extractFeaturesUsing()` sets **how** features are read from them.
+
+#### Which responses
+
+Every response is checked by default. To check only some, for example only the user endpoint, pass a callback that receives the response (and its `request`). It may be async:
+
+```typescript
+Feature.syncResponsesWhen((response) => response.ok() && response.request.url.endsWith("/user"))
+```
+
+Responses it rejects are not parsed. `syncResponse()`, called yourself, is not filtered.
+
+#### How features are read
 
 By default, `JsonApiUserFeatures` reads `data.attributes.features` from a JSON:API `users` resource:
 
@@ -231,7 +254,13 @@ On the Laravel side, put the active names on the user resource:
 'features' => collect(Feature::for($this->resource)->all())->filter()->keys(),
 ```
 
-Use another shape by implementing `ExtractsFeatures` (or extending `JsonApiUserFeatures`). `features(body)` returns a list, a map, or `null` when the body carries none. The optional `scope(body)` names the scope they belong to; implement it for login responses, which arrive before the app knows the user, so the default scope would still be the signed-out one:
+For another shape, pass a function that returns the body's features (a list, a map, or `null` when there are none):
+
+```typescript
+Feature.extractFeaturesUsing((body: any) => body?.user?.flags ?? null)
+```
+
+To also name the scope, implement `ExtractsFeatures` (or extend `JsonApiUserFeatures`). Its optional `scope(body)` names the scope they belong to; implement it for login responses, which arrive before the app knows the user, so the default scope would still be the signed-out one:
 
 ```typescript
 import type { ExtractsFeatures } from "@artisansdk/architect"
@@ -289,9 +318,17 @@ Event::listen([FeatureUpdated::class, FeatureDeleted::class], function ($event) 
 Echo.private(`App.Models.User.${user.id}`).listen("FeaturesChanged", (event) => Feature.for(user).sync(event.features))
 ```
 
-Pennant's `FeatureUpdatedForAllScopes` and purge events carry no user, so for those, call `Feature.flushCache()` (with `FeatureRemoteDriver`) or rely on the next response.
+Pennant's `FeatureUpdatedForAllScopes` and purge events carry no user, so for those, call `Feature.flushCache()` (with `FeatureRemoteDriver`) or rely on the next response (with `feature.sync` on).
 
 ## Persistence
+
+A feature's value can live in three places:
+
+- **On the device**: every resolved or written value is kept in a store adapter, so it stays the same on later checks. See below.
+- **From the server**: server-owned features arrive through `sync()`, [response syncing](#syncing-from-responses) or [`FeatureRemoteDriver`](#fetching-from-a-features-endpoint).
+- **To the server**: nothing is sent automatically. Listen for [feature events](#events) and send the decisions you want kept, such as a variant drawn in the browser. See [Saving decisions on the server](#saving-decisions-on-the-server).
+
+### On the device
 
 Flags are stored under `feature:<encoded-name>:<serialized-scope>`. Feature names use `encodeURIComponent`, so names containing `:` cannot collide with scope separators. Ordinary names such as `new-checkout` retain their existing keys. Previously stored names containing characters changed by this encoding need migration or reassignment; legacy keys are not migrated automatically. With the default `memory` store, assignments only last until the page reloads. Set `feature.store` to keep them sticky across reloads, without changing the app's default store:
 
@@ -320,6 +357,40 @@ await Feature.store("remote").active("beta")
 ```
 
 `Feature` is backed by `FeatureManager`, bound as `"feature"` and by class. Like Pennant's manager, it holds the stores, `extend()`, `resolveScopeUsing()` and a `flushCache()` that clears every store, and sends every other call to the default store.
+
+### Saving decisions on the server
+
+A lottery or resolver decides on the client, so the server never hears about it. To keep the decision server-side (for example, so the same user gets the same variant on any device, or so Pennant can report on it), listen for `FeatureResolved` and `FeatureUpdated` and post the value:
+
+```typescript
+import { FeatureResolved, FeatureUpdated } from "@artisansdk/architect"
+import { Event, Http } from "@artisansdk/architect/facades"
+
+Event.listen([FeatureResolved, FeatureUpdated], (event) =>
+  Http.post("/features", { feature: event.feature, value: event.value }),
+)
+```
+
+```php
+Route::middleware('auth')->post('/features', fn (Request $request) =>
+    Feature::for($request->user())->activate($request->string('feature'), $request->input('value')));
+```
+
+Listeners are not awaited, so a slow request never delays a feature check. A listener that throws becomes an unhandled rejection, which `ErrorsProvider` reports when it is booted. `sync()` dispatches no events, so values the server sent are not posted back to it.
+
+### Events
+
+`Features` dispatches Pennant's events on the `"events"` bus when it is bound. Listen with the class or its label:
+
+| Event | Label | Payload | Dispatched when |
+| --- | --- | --- | --- |
+| `FeatureResolved` | `feature.resolved` | `feature`, `scope`, `value` | A resolver runs for a scope with no stored value. Not for stored reads, unknown features or the null-scope shortcut. |
+| `FeatureUpdated` | `feature.updated` | `feature`, `scope`, `value` | `activate()`, `deactivate()` or `setAll()` writes a value, once per feature and scope. |
+| `FeatureDeleted` | `feature.deleted` | `feature`, `scope` | `forget()` drops a stored value. |
+| `FeatureUpdatedForAllScopes` | `feature.updated-for-all-scopes` | `feature`, `value` | `activateForEveryone()` or `deactivateForEveryone()` updates every stored scope. |
+| `AllFeaturesPurged` | `feature.purged` | `features` (`null` for all) | `purge()` drops stored values. |
+
+`scope` is the scope the driver stores under, after `toFeatureIdentifier()`, e.g. `"user:42"`. `FeatureResolved` fires once the resolver returns, as the driver stores the value; the others fire after the driver's write succeeds. `sync()`, including its revocations, dispatches none.
 
 ## Using the class directly
 
@@ -360,7 +431,7 @@ All contracts are exported from the package root and individual `feature/contrac
 | `CanListStoredFeatures` | Optional `stored()` capability. Calling `Features.stored()` without it throws. |
 | `CanSetManyFeaturesForScopes` | Optional `setAll()` capability, receiving `{ feature, scope, value }` entries. Without it, `Features` calls `set()` for each entry. |
 | `DefinesFeaturesExternally` | Optional `definedFeaturesForScope()` capability used by `all()`. Otherwise, locally defined feature names are used. |
-| `ExtractsFeatures` | Maps a parsed response body to server-owned features (`features(body)`) and optionally their scope (`scope(body)`). Set with `Feature.extractFeaturesUsing()`. |
+| `ExtractsFeatures` | Maps a parsed response body to server-owned features (`features(body)`) and optionally their scope (`scope(body)`). Set with `Feature.extractFeaturesUsing()`, which also takes a plain `features(body)` function. |
 | `FeatureScopeable` | Converts an object through `toFeatureIdentifier(driverName)` before passing it to the driver and resolver. |
 | `FeatureScopeSerializable` | Supplies a stable string through `featureScopeSerialize()` for storage and cache keys. |
 | `HasFlushableCache` | Optional synchronous `flushCache()` hook, called after clearing the shared `Features` cache. |

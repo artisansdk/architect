@@ -1,5 +1,6 @@
 import type ConfigRepository from "../config/repository"
 import type { Class } from "../container/contract"
+import type Response from "../http/response"
 import type StoreManager from "../store/manager"
 import type { Signal } from "../support/signal"
 import type Contract from "./contract"
@@ -20,6 +21,7 @@ export default class FeatureManager {
     protected creators = new Map<string, (config: ConfigRepository) => Driver>()
     protected scopeResolver?: (driver: string) => unknown
     protected extractor: ExtractsFeatures = new JsonApiUserFeatures()
+    protected responseFilter: (response: Response) => boolean | Promise<boolean> = () => true
 
     constructor(
         protected storeManager: StoreManager,
@@ -69,10 +71,28 @@ export default class FeatureManager {
     }
 
     /**
-     * Set how response bodies map to server-owned features. Defaults to `JsonApiUserFeatures`.
+     * Set which responses of Architect's HTTP client are checked for features, e.g.
+     * `(response) => response.request.url.endsWith("/user")`. Every response is checked by default.
+     * `syncResponse()` is not filtered.
      */
-    extractFeaturesUsing(extractor: ExtractsFeatures): this {
-        this.extractor = extractor
+    syncResponsesWhen(filter: (response: Response) => boolean | Promise<boolean>): this {
+        this.responseFilter = filter
+        return this
+    }
+
+    /**
+     * Whether a response of Architect's HTTP client should be checked for features.
+     */
+    shouldSyncResponse(response: Response): boolean | Promise<boolean> {
+        return this.responseFilter(response)
+    }
+
+    /**
+     * Set how response bodies map to server-owned features: an `ExtractsFeatures` (to also name the scope)
+     * or a function returning the body's features. Defaults to `JsonApiUserFeatures`.
+     */
+    extractFeaturesUsing(extractor: ExtractsFeatures | ExtractsFeatures["features"]): this {
+        this.extractor = typeof extractor === "function" ? { features: extractor } : extractor
         return this
     }
 

@@ -29,14 +29,16 @@ export class FeatureProvider extends ServiceProvider {
         if (!container.has("http")) return
         if (container.make<ConfigRepository>("config").get<boolean>("feature.sync", false) !== true) return
         container.make<HttpFactory>("http").globalResponseMiddleware(async (response) => {
-            let body: unknown
+            const features = container.make<FeatureManager>("feature")
             try {
-                body = response.json()
-            } catch {
-                return // not JSON
-            }
-            try {
-                await container.make<FeatureManager>("feature").syncResponse(body)
+                if (!(await features.shouldSyncResponse(response))) return
+                let body: unknown
+                try {
+                    body = response.json()
+                } catch {
+                    return // not JSON
+                }
+                await features.syncResponse(body)
             } catch (error) {
                 if (container.has("log")) {
                     container.make<LogManager>("log").error("Syncing features from a response failed.", { error })
