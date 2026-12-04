@@ -1,6 +1,6 @@
 # Features
 
-**Features** provides Archiect with feature flags. You define a feature with a value or a resolver. The **first resolved value is persisted per scope**, so a random A/B assignment stays sticky for that browser or user when stored with persistant storage.
+**Features** gives Architect feature flags, in the style of Laravel Pennant. A feature is defined on the client with a value or a resolver, and checked by name. The **first resolved value is saved per scope**, so a random rollout or A/B pick stays the same for that user. Features can also come from the server, and decisions made on the client can be saved back to it.
 
 `FeatureProvider` is **opt-in**. It is not part of `defaultProviders`, and it depends on the `"store"` binding from `StoreProvider`:
 
@@ -10,22 +10,115 @@ import { Application, defaultProviders, FeatureProvider } from "@artisansdk/arch
 Application.configure()
   .use(defaultProviders)
   .use(FeatureProvider)
+  .use(AppFeatures) // your provider, below
   .run()
 ```
+
+## Quick start
+
+This page follows one app through every section. It has three features:
+
+- **`modern-ui`**: a new interface rolled out to 10% of users, which anyone can opt into or out of in settings.
+- **`pricing-page`**: an experiment that shows each user one of three pricing pages.
+- **`reporting`**: available on the premium plan.
+
+Keep each browser's decisions across reloads by storing them in local storage:
+
+```typescript
+// config/feature.ts
+export default {
+  store: "local",
+}
+```
+
+Features are checked for a **scope**: who is asking. Here that is the signed-in user. A scope object needs a stable key for storage:
+
+```typescript
+import type { FeatureScopeSerializable } from "@artisansdk/architect"
+
+class User implements FeatureScopeSerializable {
+  constructor(public id: number, public plan: "free" | "premium") {}
+
+  featureScopeSerialize() {
+    return `user:${this.id}`
+  }
+}
+```
+
+Define the features in a provider's `boot()`:
+
+```typescript
+import { ServiceProvider } from "@artisansdk/architect"
+import { Feature } from "@artisansdk/architect/facades"
+
+export class AppFeatures extends ServiceProvider {
+  boot() {
+    // Check features for the signed-in user, or the null scope when signed out.
+    Feature.resolveScopeUsing(() => currentUser())
+
+    // 10% of users get the modern UI, decided once per user. A choice in settings wins.
+    Feature.rollout("modern-ui", 10, {
+      before: () => {
+        const ui = Settings.get("ui") // "modern" | "classic" | undefined
+        if (ui) return ui === "modern"
+      },
+    })
+
+    // Each user gets one pricing page: control 50%, annual 25%, monthly 25%.
+    Feature.variant("pricing-page", { control: 2, annual: 1, monthly: 1 })
+
+    // Premium only, checked live so an upgrade applies on the next check.
+    Feature.define("reporting", false, { before: (user: User) => user.plan === "premium" })
+  }
+}
+```
+
+Check them in components, or anywhere else:
+
+```tsx
+import { useFeatures } from "@artisansdk/architect/react"
+
+function Shell() {
+  const { modern, reporting } = useFeatures({ modern: "modern-ui", reporting: "reporting" })
+  return modern ? <ModernShell reporting={reporting} /> : <ClassicShell reporting={reporting} />
+}
+
+const page = await Feature.value<"control" | "annual" | "monthly">("pricing-page")
+const modern = await Feature.modernUi() // shortcut for Feature.active("modern-ui")
+```
+
+When something a check reads changes outside Features, such as the user's settings or plan, tell components to check again:
+
+```typescript
+Settings.set("ui", "classic")
+Feature.refresh()
+```
+
+That covers most apps. The rest of the page explains each piece, then how to [take features from the server](#server-owned-features-laravel-pennant) and [save decisions to it](#saving-decisions-on-the-server).
+
+### How a check is answered
+
+| Step | What decides | Saved? | In the quick start |
+| --- | --- | --- | --- |
+| 1. `before` | Live state your app owns: settings, plan, permissions | Never; runs on every check | The UI preference, the premium plan |
+| 2. Stored value | An earlier resolution, a write, or the server | Already saved | — |
+| 3. Resolver | A value, function, `rollout()` or `variant()` | Yes, per scope | The 10% rollout, the pricing pick |
+
+An unknown feature is `false`. Any value other than `false` is active.
 
 ## Defining features
 
 Define features from a `ServiceProvider`'s `boot()` hook:
 
 ```typescript
-import { Feature, Lottery } from "@artisansdk/architect/facades"
+import { Feature } from "@artisansdk/architect/facades"
 
 boot() {
   Feature.define("dark-mode", true) // static value
-  Feature.rollout("new-checkout", 10) // 10% rollout, same as define(name, Lottery.odds(10, 100))
-  Feature.variant("checkout-variant", ["a", "b"]) // A/B variant
-  Feature.variant("pricing-page", { a: 2, b: 1, c: 1 }) // weighted variants: a 50%, b 25%, c 25%
-  Feature.define("beta", (scope) => scope.startsWith("staff:"))  // scope-aware
+  Feature.rollout("modern-ui", 10) // 10% rollout, same as define(name, Lottery.odds(10, 100))
+  Feature.variant("checkout", ["a", "b"]) // A/B variant
+  Feature.variant("pricing-page", { control: 2, annual: 1, monthly: 1 }) // weighted: 50%, 25%, 25%
+  Feature.define("beta", (user: User) => user.staff) // scope-aware
   Feature.define("remote", async () => (await fetch("/flags/remote")).ok) // async resolver
 }
 ```
@@ -55,10 +148,10 @@ The `Lottery` facade is bound as `"lottery"` by `FeatureProvider`. The class its
 `Feature.variant(name, values)` is shorthand for `Feature.define(name, Lottery.pick(values))`. It defines a feature that picks one of several mutually exclusive variants:
 
 ```typescript
-Feature.variant("pricing-page", ["a", "b", "c"]) // a third each
-Feature.variant("pricing-page", { a: 2, b: 1, c: 1 }) // a 50%, b 25%, c 25%
+Feature.variant("pricing-page", ["control", "annual", "monthly"]) // a third each
+Feature.variant("pricing-page", { control: 2, annual: 1, monthly: 1 }) // 50%, 25%, 25%
 
-await Feature.value<"a" | "b" | "c">("pricing-page")
+await Feature.value<"control" | "annual" | "monthly">("pricing-page")
 ```
 
 The first pick is persisted per scope, like any feature. How long a user keeps their variant depends on the scope and the store:
@@ -69,7 +162,7 @@ The first pick is persisted per scope, like any feature. How long a user keeps t
 | `"global"` with `local` / `indexed` | Every session in this browser |
 | A per-user scope | Every device, for the same user |
 
-Changing the weights only affects scopes that haven't picked yet. To re-bucket everyone, `purge()` the feature. Use `activate(name, "b")` to force a variant. An empty list, a negative or non-finite weight, or weights that are all zero throw when the feature is defined.
+Changing the weights only affects scopes that haven't picked yet. To re-bucket everyone, `purge()` the feature. Use `activate("pricing-page", "annual")` to force a variant, or a [`before` option](#preferences-and-rollouts) to let users pick one in settings. An empty list, a negative or non-finite weight, or weights that are all zero throw when the feature is defined.
 
 ### Resolving a feature class
 
@@ -90,9 +183,138 @@ Feature.define("new-api", (scope) => instance.resolve(scope))
 
 Feature checks use string names, so register the resolver with `define()` as shown above. A class that extends `FeatureContract` can be defined directly, `Feature.define("new-api", Feature.instance(NewApi))`; its `resolve(scope, feature)` receives the feature name second.
 
-### Preferences and rollouts with `before()`
+`Feature.instance("new-api")` returns the registered resolver itself. Static definitions are returned as functions that return the defined value. An unknown name produces a function returning that name. Calling these implementations directly bypasses feature storage and caching.
 
-Some features depend on a user's choice as well as a rollout. Take a modern interface that replaces the classic one: at first users opt in, then it rolls out to 10% of users, and anyone can switch back to classic. That is three separate decisions:
+## Checking features
+
+The API is async because flags are read from and written to the store:
+
+```typescript
+await Feature.active("modern-ui") // boolean
+await Feature.inactive("modern-ui") // boolean
+await Feature.value("pricing-page") // "control" | "annual" | "monthly"
+
+await Feature.when(
+  "modern-ui",
+  () => renderModernShell(),
+  () => renderClassicShell(),
+)
+
+await Feature.unless(
+  "modern-ui",
+  () => renderClassicShell(),
+  () => renderModernShell(),
+)
+```
+
+`unless()` runs its first callback when the feature is inactive. Its optional second callback receives the active feature value. Like `when()`, it returns the selected callback's result, or `undefined` when no callback matches.
+
+Both methods pass the current scoped `Features` object to callbacks: `(value, features)` when active and `(features)` when inactive. `unless()` delegates to `when()` with the callbacks swapped.
+
+- Any value other than `false` counts as **active**. A resolver that returns `null` or `undefined` is stored as `false`.
+- A feature that was never defined is `false`, and that value is **not** stored. If you define it later, it resolves normally.
+- Concurrent first reads share a single resolution, so `Promise.all([value(x), value(x)])` can never assign two different variants.
+
+### Shortcuts
+
+Each feature defined with `define()`, `variant()` or `rollout()` is also a method named in camel case, which returns `active()`:
+
+```typescript
+Feature.define("modern-ui", ...) // or "modern_ui"
+
+await Feature.modernUi() // same as Feature.active("modern-ui")
+await Feature.for(user).modernUi()
+```
+
+Use `value()` to read a variant. Existing methods win, so a feature named `active` is only reachable as `active("active")`. Server-owned features aren't defined on the client, so check them by name. The `Feature` facade accepts any method name, so shortcuts type-check there; on a `Features` or `FeatureManager` instance, TypeScript doesn't know them.
+
+### In React
+
+`useFeature(name, scope?)` from `@artisansdk/architect/react` returns whether a feature is active and re-renders when it changes: after a response sync, an Echo push, `activate()`, `flushCache()`, `refresh()`, or any other write to the default store. It returns `false` until the first check finishes, so gated UI stays hidden until access is known:
+
+```tsx
+import { useFeature } from "@artisansdk/architect/react"
+
+function Nav() {
+  const reporting = useFeature("reporting")
+  return reporting ? <ReportingLink /> : null
+}
+```
+
+`useFeatures()` checks several at once. A list returns a tuple, and an object of local names to feature names returns the same keys:
+
+```tsx
+const [reporting, beta] = useFeatures(["reporting", "beta"])
+const { canReport, isBeta } = useFeatures({ canReport: "reporting", isBeta: "beta-ui" })
+```
+
+Inline lists and objects are fine; checks re-run only when the feature names change or the store does.
+
+Without `scope`, both check the default scope set by `resolveScopeUsing()`. Other frameworks can subscribe to `Feature.changes()`, a `Signal` counter that every write and cache flush increments.
+
+## Scopes
+
+A scope is **who** a feature is checked for: a user, team or tenant. Each scope has its own saved values, which is what keeps a rollout or variant the same for one user. Without a scope, features resolve for `"global"`, which is the current browser or device. Set the default scope with `resolveScopeUsing()`, as in the quick start, or check another with `for()`. The resolver and `before` receive the scope:
+
+```typescript
+await Feature.for(user).active("beta")
+await Feature.for("user:42").active("beta")
+await Feature.for(`team:${team.id}`).value("pricing-page")
+```
+
+### Default scope
+
+Change the scope used when `for()` is not called with `resolveScopeUsing()`. The callback receives the store's driver name and runs on every check, so it always reflects the current user:
+
+```typescript
+Feature.resolveScopeUsing((driver) => currentUser()) // a User, or null when signed out
+
+await Feature.active("beta") // checks the signed-in user, or the null scope when signed out
+```
+
+### Multiple scopes
+
+`for()` accepts an array. `active()` and `inactive()` are true only when every scope agrees. Updates apply to every scope. Reading a value (`value`, `values`, `all`, `when`, `unless`) with more than one scope throws, because there is no single value to return. As in Pennant, an empty array is the null scope, not the default scope.
+
+```typescript
+await Feature.for([alice, bob]).activate("beta")
+await Feature.for([alice, bob]).active("beta") // true when active for both
+```
+
+### Null scope
+
+`null` is a valid scope, stored under `__architect_null`. As in Pennant, a resolver that declares a scope parameter is not called for a `null` scope; the feature resolves to `false`, and that value is stored. Static values and resolvers without parameters still resolve. To receive `null`, give the parameter a default:
+
+```typescript
+Feature.define("beta", (user: User) => user.staff) // null scope: false, resolver not called
+Feature.define("banner", (user: User | null = null) => user === null) // receives null
+```
+
+JavaScript has no runtime parameter types, so a default value takes the place of Pennant's nullable type hint.
+
+### Gating by plan, group or permission
+
+A plan, group or permission is a fact about the scope, not a scope of its own, and your billing or auth module owns it. Read it in a feature, and choose where by whether the answer should follow changes:
+
+```typescript
+// Live: read on every check and never saved, so an upgrade or downgrade applies on the next check.
+Feature.define("reporting", false, { before: (user: User) => user.plan === "premium" })
+Feature.define("admin-tools", false, { before: (user: User) => user.groups.includes("staff") })
+
+// Sticky: decided on the first check and saved, so it is kept after a downgrade (grandfathering).
+Feature.define("legacy-export", (user: User) => user.plan === "premium")
+```
+
+| Read it in | When the plan changes | Use for |
+| --- | --- | --- |
+| `before` | Applies on the next check | Plan gates, groups, permissions |
+| The resolver | Kept until `forget()` or `purge()` | Grandfathered access, decisions that should stick |
+
+`before` here returns `false` for other plans rather than `undefined`, so the plan alone decides and nothing is stored. After a checkout or a role change, call `Feature.refresh()` so `useFeature()` checks again. Features never decide who may do something on the server; keep that check in your API too.
+
+## Preferences and rollouts
+
+Some features depend on a user's choice as well as a rollout. Take the quick start's `modern-ui`, a modern interface that replaces the classic one: at first users opt in, then it rolls out to 10% of users, and anyone can switch back to classic. That is three separate decisions:
 
 - **Preference**: what the user chose in your settings module. It can change at any time, so it must never be stored as the feature's value.
 - **Rollout eligibility**: whether a user without a preference gets the feature. Decided once and stored, so it stays stable.
@@ -142,124 +364,16 @@ Feature.define("modern-ui", Feature.instance(ModernUi))
 
 Preferences stay in your settings module; the feature only reads them. Like a resolver, `before` is not called for the `null` scope (signed out) when it declares a scope parameter; without one, as above, it applies to signed-out users too. `getAll()` reads stored values without it. When a preference changes, call `Feature.refresh()` so `useFeature()` and other `Feature.changes()` subscribers check again. Unlike `flushCache()`, it keeps cached values and never refetches from `FeatureRemoteDriver`.
 
-`Feature.instance("new-api")` returns the registered resolver itself. Static definitions are returned as functions that return the defined value. An unknown name produces a function returning that name. Calling these implementations directly bypasses feature storage and caching.
-
-## Checking features
-
-The API is async because flags are read from and written to the store:
-
-```typescript
-await Feature.active("new-checkout") // boolean
-await Feature.inactive("new-checkout") // boolean
-await Feature.value("checkout-variant") // "a" | "b"
-
-await Feature.when(
-  "checkout-variant",
-  (variant) => renderCheckout(variant),
-  () => renderLegacyCheckout(),
-)
-
-await Feature.unless(
-  "checkout-variant",
-  () => renderLegacyCheckout(),
-  (variant) => renderCheckout(variant),
-)
-```
-
-### Shortcuts
-
-Each feature defined with `define()`, `variant()` or `rollout()` is also a method named in camel case, which returns `active()`:
-
-```typescript
-Feature.define("modern-ui", ...) // or "modern_ui"
-
-await Feature.modernUi() // same as Feature.active("modern-ui")
-await Feature.for(user).modernUi()
-```
-
-Use `value()` to read a variant. Existing methods win, so a feature named `active` is only reachable as `active("active")`. Server-owned features aren't defined on the client, so check them by name. The `Feature` facade accepts any method name, so shortcuts type-check there; on a `Features` or `FeatureManager` instance, TypeScript doesn't know them.
-
-`unless()` runs its first callback when the feature is inactive. Its optional second callback receives the active feature value. Like `when()`, it returns the selected callback's result, or `undefined` when no callback matches.
-
-Both methods pass the current scoped `Features` object to callbacks: `(value, features)` when active and `(features)` when inactive. `unless()` delegates to `when()` with the callbacks swapped.
-
-- Any value other than `false` counts as **active**. A resolver that returns `null` or `undefined` is stored as `false`.
-- A feature that was never defined is `false`, and that value is **not** stored. If you define it later, it resolves normally.
-- Concurrent first reads share a single resolution, so `Promise.all([value(x), value(x)])` can never assign two different variants.
-
-### In React
-
-`useFeature(name, scope?)` from `@artisansdk/architect/react` returns whether a feature is active and re-renders when it changes: after a response sync, an Echo push, `activate()`, `flushCache()`, `refresh()`, or any other write to the default store. It returns `false` until the first check finishes, so gated UI stays hidden until access is known:
-
-```tsx
-import { useFeature } from "@artisansdk/architect/react"
-
-function Nav() {
-  const reporting = useFeature("reporting")
-  return reporting ? <ReportingLink /> : null
-}
-```
-
-`useFeatures()` checks several at once. A list returns a tuple, and an object of local names to feature names returns the same keys:
-
-```tsx
-const [reporting, beta] = useFeatures(["reporting", "beta"])
-const { canReport, isBeta } = useFeatures({ canReport: "reporting", isBeta: "beta-ui" })
-```
-
-Inline lists and objects are fine; checks re-run only when the feature names change or the store does.
-
-Without `scope`, both check the default scope set by `resolveScopeUsing()`. Other frameworks can subscribe to `Feature.changes()`, a `Signal` counter that every write and cache flush increments.
-
-## Scopes
-
-By default, features resolve for the `"global"` scope, which is the current browser or device. Use `for()` to resolve per user, team or tenant. The resolver receives the scope string:
-
-```typescript
-await Feature.for("user:42").active("beta")
-await Feature.for(`team:${team.id}`).value("checkout-variant")
-```
-
-### Default scope
-
-Change the scope used when `for()` is not called with `resolveScopeUsing()`. The callback receives the store's driver name and runs on every check, so it always reflects the current user:
-
-```typescript
-Feature.resolveScopeUsing((driver) => auth.user()?.id ?? null)
-
-await Feature.active("beta") // checks the signed-in user, or the null scope when signed out
-```
-
-### Multiple scopes
-
-`for()` accepts an array. `active()` and `inactive()` are true only when every scope agrees. Updates apply to every scope. Reading a value (`value`, `values`, `all`, `when`, `unless`) with more than one scope throws, because there is no single value to return. As in Pennant, an empty array is the null scope, not the default scope.
-
-```typescript
-await Feature.for([alice, bob]).activate("beta")
-await Feature.for([alice, bob]).active("beta") // true when active for both
-```
-
-### Null scope
-
-`null` is a valid scope, stored under `__architect_null`. As in Pennant, a resolver that declares a scope parameter is not called for a `null` scope; the feature resolves to `false`, and that value is stored. Static values and resolvers without parameters still resolve. To receive `null`, give the parameter a default:
-
-```typescript
-Feature.define("beta", (user: User) => user.staff) // null scope: false, resolver not called
-Feature.define("banner", (user: User | null = null) => user === null) // receives null
-```
-
-JavaScript has no runtime parameter types, so a default value takes the place of Pennant's nullable type hint.
-
 ## Overrides
 
 ```typescript
-await Feature.activate("new-checkout")            // force on (stores true)
-await Feature.activate("checkout-variant", "b")   // force a specific variant
-await Feature.deactivate("new-checkout")          // force off (stores false)
-await Feature.for("user:42").activate("beta")     // override for one scope
+await Feature.activate("modern-ui")                // force on (stores true)
+await Feature.activate("pricing-page", "annual")  // force a specific variant
+await Feature.deactivate("modern-ui")              // force off (stores false)
+await Feature.for(user).activate("beta")           // override for one scope
 
-await Feature.forget("new-checkout")              // drop the stored value; re-resolves on next read
-await Feature.purge("checkout-variant")           // drop the stored value for every scope (end the experiment)
+await Feature.forget("modern-ui")                  // drop the stored value; re-resolves on next read
+await Feature.purge("pricing-page")                // drop the stored value for every scope (end the experiment)
 await Feature.purge()                             // drop the stored values of every feature
 ```
 
@@ -395,7 +509,7 @@ A feature's value can live in three places:
 
 ### On the device
 
-Flags are stored under `feature:<encoded-name>:<serialized-scope>`. Feature names use `encodeURIComponent`, so names containing `:` cannot collide with scope separators. Ordinary names such as `new-checkout` retain their existing keys. Previously stored names containing characters changed by this encoding need migration or reassignment; legacy keys are not migrated automatically. With the default `memory` store, assignments only last until the page reloads. Set `feature.store` to keep them sticky across reloads, without changing the app's default store:
+Flags are stored under `feature:<encoded-name>:<serialized-scope>`. Feature names use `encodeURIComponent`, so names containing `:` cannot collide with scope separators. Ordinary names such as `modern-ui` retain their existing keys. Previously stored names containing characters changed by this encoding need migration or reassignment; legacy keys are not migrated automatically. With the default `memory` store, assignments only last until the page reloads. Set `feature.store` to keep them sticky across reloads, without changing the app's default store:
 
 ```typescript
 // config/feature.ts
