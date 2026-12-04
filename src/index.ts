@@ -15,8 +15,15 @@ export type {
     Factory as ContainerFactory,
     Identifier as ContainerIdentifier,
 } from "./container/contract"
+export type { Cipher, EncrypterContract } from "./encryption"
+export { Encrypter, EncryptionProvider } from "./encryption"
+export type { Ignorable } from "./errors/concerns/ignorable"
+export type { Level } from "./errors/concerns/leveled"
+export type { Renderable } from "./errors/concerns/renderable"
+export type { Reportable } from "./errors/concerns/reportable"
 export type { Source as ErrorSource } from "./errors/error"
 export { default as ArchitectError } from "./errors/error"
+export { default as ErrorHandler } from "./errors/handler"
 export { ErrorsProvider } from "./errors/provider"
 export type {
     EventIdentifier,
@@ -54,12 +61,16 @@ export { default as FeatureManager } from "./feature/manager"
 export { FeatureProvider } from "./feature/provider"
 export type { ApplicationConfigureOptions, Usable } from "./foundation/application"
 export { Application } from "./foundation/application"
+export type { HashInfo, HashRuntime } from "./hashing"
+export { AbstractHasher, Argon2IdHasher, ArgonHasher, BcryptHasher, HashManager, HashProvider } from "./hashing"
 export { default as HttpFactory } from "./http/factory"
 export { default as PendingRequest } from "./http/pending-request"
 export { HttpProvider } from "./http/provider"
 export { default as Response } from "./http/response"
 export type { RecordedRequest } from "./http/types"
-export type { Contract as LogContract } from "./log/contract"
+export type { Contract as LogContract, LogLevel } from "./log/contract"
+export { levels as logLevels } from "./log/contract"
+export { default as LogError } from "./log/error"
 export { default as LogManager } from "./log/manager"
 export { LogProvider } from "./log/provider"
 export { default as Lottery } from "./lottery/lottery"
@@ -90,7 +101,9 @@ export type { Callback as TimeboxCallback, Window as TimeboxWindow } from "./sup
 export { Timebox } from "./support/timebox"
 
 import { CacheProvider } from "./cache/provider"
+import { EncryptionProvider } from "./encryption/provider"
 import { ErrorsProvider } from "./errors/provider"
+import { HashProvider } from "./hashing/provider"
 import { HttpProvider } from "./http/provider"
 import { LogProvider } from "./log/provider"
 import { StoreProvider } from "./store/provider"
@@ -100,6 +113,8 @@ export const defaultProviders: ServiceProvider[] = [
     new StoreProvider(),
     new CacheProvider(),
     new LogProvider(),
+    new HashProvider(),
+    new EncryptionProvider(),
     new HttpProvider(),
     new ErrorsProvider(),
 ]

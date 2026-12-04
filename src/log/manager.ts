@@ -1,25 +1,53 @@
 import type ConfigRepository from "../config/repository"
 import Manager from "../support/manager"
-import type { Contract } from "./contract"
+import type { Contract, LogLevel } from "./contract"
 import ConsoleLogger from "./drivers/console"
 import NullLogger from "./drivers/null"
 import StackLogger from "./drivers/stack"
+import LogError from "./error"
 
 export default class LogManager extends Manager<Contract, Contract> implements Contract {
     debug(message: string, context?: Record<string, unknown>): void {
-        this.resolve(this.active).debug(message, context)
+        this.write("debug", message, context)
     }
 
     info(message: string, context?: Record<string, unknown>): void {
-        this.resolve(this.active).info(message, context)
+        this.write("info", message, context)
+    }
+
+    notice(message: string, context?: Record<string, unknown>): void {
+        this.write("notice", message, context)
     }
 
     warn(message: string, context?: Record<string, unknown>): void {
-        this.resolve(this.active).warn(message, context)
+        this.write("warn", message, context)
     }
 
     error(message: string, context?: Record<string, unknown>): void {
-        this.resolve(this.active).error(message, context)
+        this.write("error", message, context)
+    }
+
+    critical(message: string, context?: Record<string, unknown>): void {
+        this.write("critical", message, context)
+    }
+
+    alert(message: string, context?: Record<string, unknown>): void {
+        this.write("alert", message, context)
+    }
+
+    emergency(message: string, context?: Record<string, unknown>): void {
+        this.write("emergency", message, context)
+    }
+
+    /**
+     * Write through the active driver, wrapping any driver failure in a `LogError`.
+     */
+    protected write(level: LogLevel, message: string, context?: Record<string, unknown>): void {
+        try {
+            this.resolve(this.active)[level](message, context)
+        } catch (e) {
+            throw new LogError(e)
+        }
     }
 
     /**
@@ -44,7 +72,7 @@ export default class LogManager extends Manager<Contract, Contract> implements C
         const manager = new LogManager({}, active, config)
 
         manager.extend("console", (cfg) => {
-            const level = cfg.get<"debug" | "info" | "warn" | "error">("logging.drivers.console.level", "debug")
+            const level = cfg.get<LogLevel>("logging.drivers.console.level", "debug")
             return new ConsoleLogger(level ?? "debug")
         })
 

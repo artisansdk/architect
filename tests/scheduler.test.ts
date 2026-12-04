@@ -1,12 +1,22 @@
-import { describe, expect, mock, test } from "bun:test"
+import { beforeEach, describe, expect, mock, test } from "bun:test"
 import BuiltinContainer from "@/container/adapters/builtin"
+import ErrorHandler from "@/errors/handler"
+import NullLogger from "@/log/drivers/null"
 import { SchedulerProvider } from "@/scheduler/provider"
 import { Scheduler, Task } from "@/scheduler/scheduler"
 
 const past = () => Date.now() - 1
 
+let handle: ReturnType<typeof mock>
+let errors: ErrorHandler
+
+beforeEach(() => {
+    handle = mock()
+    errors = { handle } as unknown as ErrorHandler
+})
+
 function makeTask(handler: () => void): Task {
-    const t = new Task(handler)
+    const t = new Task(handler, undefined, errors)
     ;(t as any).startAt = past()
     return t
 }
@@ -84,12 +94,48 @@ describe("Task.execute()", () => {
         expect(fn).not.toHaveBeenCalled()
     })
 
-    test("swallows handler errors and does not abort", () => {
-        const fn = mock(() => {
+    test("hands unhandled errors to the ErrorHandler", () => {
+        const error = new Error("boom")
+        const t = makeTask(() => {
+            throw error
+        })
+        expect(() => t.execute()).not.toThrow()
+        expect(handle).toHaveBeenCalledWith(error)
+    })
+
+    test("rethrows unhandled errors without an ErrorHandler", () => {
+        const t = new Task(() => {
             throw new Error("boom")
         })
-        const t = makeTask(fn)
-        expect(() => t.execute()).not.toThrow()
+        ;(t as any).startAt = past()
+        expect(() => t.execute()).toThrow("boom")
+    })
+
+    test("catch() handles the error instead of the ErrorHandler", () => {
+        const error = new Error("boom")
+        const onError = mock()
+        const t = makeTask(() => {
+            throw error
+        }).catch(onError)
+        t.execute()
+        expect(onError).toHaveBeenCalledWith(error, t)
+        expect(handle).not.toHaveBeenCalled()
+    })
+
+    test("catch() handlers chain: a rethrow passes to the next, unhandled falls back to the ErrorHandler", () => {
+        const second = mock(() => {
+            throw new Error("again")
+        })
+        const t = makeTask(() => {
+            throw new Error("boom")
+        })
+            .catch((e) => {
+                throw e
+            })
+            .catch(second)
+        t.execute()
+        expect(second).toHaveBeenCalledTimes(1)
+        expect(handle).toHaveBeenCalledWith(new Error("again"))
     })
 
     test("still returns isOnce after handler throws", () => {
@@ -205,12 +251,12 @@ describe("Scheduler", () => {
         )
     })
 
-    test("task() warns and overwrites on duplicate name", () => {
+    test("task() overwrites on duplicate name", () => {
         const s = new Scheduler()
         const fn1 = mock()
         const fn2 = mock()
         s.task("donate", fn1)
-        s.task("donate", fn2) // should warn + overwrite
+        s.task("donate", fn2) // should overwrite
         const t = (s as any).named.get("donate") as Task
         ;(t as any).startAt = past()
         s.run()
@@ -225,7 +271,7 @@ describe("Scheduler", () => {
         expect((s as any).named.has("x")).toBe(false)
     })
 
-    test("cancelTag() removes all tasks with that tag", () => {
+    test("cancel(tag) removes all tasks with that tag", () => {
         const fn1 = mock()
         const fn2 = mock()
         const s = new Scheduler()
@@ -233,26 +279,84 @@ describe("Scheduler", () => {
         const t2 = s.do(fn2).tag("popups")
         ;(t1 as any).startAt = past()
         ;(t2 as any).startAt = past()
-        s.cancelTag("popups")
+        s.cancel("popups")
         s.run()
         expect(fn1).not.toHaveBeenCalled()
         expect(fn2).not.toHaveBeenCalled()
     })
 
-    test("cancelTag() does not remove tasks with different tag", () => {
+    test("cancel(tag) does not remove tasks with different tag", () => {
         const fn = mock()
         const s = new Scheduler()
         const t = s.do(fn).tag("other")
         ;(t as any).startAt = past()
-        s.cancelTag("popups")
+        s.cancel("popups")
         s.run()
         expect(fn).toHaveBeenCalledTimes(1)
+    })
+
+    test("tag() throws when a task with that name exists", () => {
+        const s = new Scheduler()
+        s.task("popups", mock())
+        expect(() => s.do(mock()).tag("popups")).toThrow('Scheduler: tag "popups" conflicts with an existing task name')
+    })
+
+    test("task() throws when a tag with that name exists", () => {
+        const s = new Scheduler()
+        s.do(mock()).tag("popups")
+        expect(() => s.task("popups", mock())).toThrow('Scheduler: task "popups" conflicts with an existing tag')
+    })
+})
+
+describe("Scheduler without an ErrorHandler", () => {
+    test("runs every task, removes failed one-shots, then rethrows", () => {
+        const s = new Scheduler()
+        const after = mock()
+        const failing = s.do(() => {
+            throw new Error("boom")
+        })
+        const ok = s.do(after)
+        ;(failing as any).startAt = past()
+        ;(ok as any).startAt = past()
+        expect(() => s.run()).toThrow("boom")
+        expect(after).toHaveBeenCalledTimes(1)
+        expect((s as any).tasks.size).toBe(0)
+    })
+
+    test("several failures throw an AggregateError", () => {
+        const s = new Scheduler()
+        for (const msg of ["a", "b"]) {
+            ;(
+                s.do(() => {
+                    throw new Error(msg)
+                }) as any
+            ).startAt = past()
+        }
+        expect(() => s.run()).toThrow(AggregateError)
+    })
+
+    test("passes its ErrorHandler to tasks", () => {
+        const s = new Scheduler(errors)
+        ;(
+            s.do(() => {
+                throw new Error("boom")
+            }) as any
+        ).startAt = past()
+        expect(() => s.run()).not.toThrow()
+        expect(handle).toHaveBeenCalledTimes(1)
     })
 })
 
 describe("SchedulerProvider", () => {
-    test("register binds Scheduler as singleton under 'scheduler' and Scheduler class", () => {
+    // Inside an Application the core ErrorsProvider always binds the handler
+    const containerWithErrors = () => {
         const container = new BuiltinContainer()
+        container.instance(ErrorHandler, new ErrorHandler(new NullLogger()))
+        return container
+    }
+
+    test("register binds Scheduler as singleton under 'scheduler' and Scheduler class", () => {
+        const container = containerWithErrors()
         const provider = new SchedulerProvider()
         provider.register(container)
         const s1 = container.make<Scheduler>("scheduler")
@@ -261,13 +365,19 @@ describe("SchedulerProvider", () => {
         expect(s1).toBe(s2)
     })
 
+    test("register hands the container's ErrorHandler to the Scheduler", () => {
+        const container = containerWithErrors()
+        new SchedulerProvider().register(container)
+        expect((container.make(Scheduler) as unknown as { errors: unknown }).errors).toBe(container.make(ErrorHandler))
+    })
+
     test("boot starts an interval and destroy clears it", () => {
         const originalClearInterval = globalThis.clearInterval
         const clearIntervalSpy = mock(originalClearInterval)
         globalThis.clearInterval = clearIntervalSpy
 
         try {
-            const container = new BuiltinContainer()
+            const container = containerWithErrors()
             const provider = new SchedulerProvider()
             provider.register(container)
             provider.boot(container)
