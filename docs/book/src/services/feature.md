@@ -352,7 +352,7 @@ Feature.extend("remote", () =>
 Route::middleware('auth')->get('/features', fn (Request $request) => Feature::for($request->user())->all());
 ```
 
-The fetcher receives the scope and returns a list or a map. Each scope is fetched once per session, before its first check, and the same ownership rules apply. If the fetch fails, stored and local values are used and the next check tries again; give the fetcher a timeout, since first checks wait for it. `Feature.flushCache()` refetches. `activate()` and the other local writes are never sent to the server, and the next fetch overwrites them. `all()` includes features only the server knows about.
+The fetcher receives the scope and returns a list or a map. Each scope is fetched once per session, before its first check, and the same ownership rules apply. If the fetch fails, stored and local values are used and the next check tries again; give the fetcher a timeout, since first checks wait for it. `Feature.flushCache()` refetches. Without a saver (see [Saving decisions on the server](#saving-decisions-on-the-server)), `activate()` and the other local writes stay on the device, and the next fetch overwrites them. `all()` includes features only the server knows about.
 
 ### Pushing changes
 
@@ -378,7 +378,7 @@ A feature's value can live in three places:
 
 - **On the device**: every resolved or written value is kept in a store adapter, so it stays the same on later checks. See below.
 - **From the server**: server-owned features arrive through `sync()`, [response syncing](#syncing-from-responses) or [`FeatureRemoteDriver`](#fetching-from-a-features-endpoint).
-- **To the server**: nothing is sent automatically. Listen for [feature events](#events) and send the decisions you want kept, such as a variant drawn in the browser. See [Saving decisions on the server](#saving-decisions-on-the-server).
+- **To the server**: nothing is sent unless you choose how. Give `FeatureRemoteDriver` a saver, or listen for [feature events](#events). See [Saving decisions on the server](#saving-decisions-on-the-server).
 
 ### On the device
 
@@ -412,7 +412,44 @@ await Feature.store("remote").active("beta")
 
 ### Saving decisions on the server
 
-A lottery or resolver decides on the client, so the server never hears about it. To keep the decision server-side (for example, so the same user gets the same variant on any device, or so Pennant can report on it), listen for `FeatureResolved` and `FeatureUpdated` and post the value:
+A lottery or resolver decides on the client, so the server never hears about it. Keep the decision server-side when the same user should get the same variant on any device, or Pennant should report on it. There are two ways.
+
+**With the driver.** Pass a saver as `FeatureRemoteDriver`'s third argument, so the store keeps values on the device and the server in one place, like a log stack:
+
+```typescript
+import { FeatureRemoteDriver } from "@artisansdk/architect"
+import { Feature, Http, Store } from "@artisansdk/architect/facades"
+
+Feature.extend("remote", () =>
+  new FeatureRemoteDriver(
+    Store.driver("local"),
+    async () => (await Http.timeout(3).get("/features")).json(), // from the server
+    async (updates) => void (await Http.post("/features", { updates })).throw(), // to the server
+  ),
+)
+// config/feature.ts: { store: "remote" }
+```
+
+```php
+Route::middleware('auth')->post('/features', function (Request $request) {
+    foreach ($request->input('updates') as $update) {
+        Feature::for($request->user())->activate($update['feature'], $update['value']);
+    }
+});
+```
+
+The saver receives `{ feature, scope, value }` entries:
+
+| Decision | Saved | Waits for the save? |
+| --- | --- | --- |
+| A resolver or lottery runs on the client | Once, on the first check for the scope | No. The check isn't delayed; a failed save is an unhandled rejection. |
+| `activate()`, `deactivate()`, `setAll()` | One batch per call | Yes. The value is stored locally first, then the call rejects if the save fails. |
+| Values fetched or `sync()`ed from the server | Never | — |
+| The `null` scope, `forget()`, `purge()`, the "everyone" methods | Never; they stay on the device | — |
+
+Since the server then has the value, the next fetch sends it back unchanged. `sync()` stores through the driver's `CanSyncFeatures.sync()`, which is how the driver tells server values from client writes.
+
+**With events.** To save only some decisions, or from a driver without a saver, listen for `FeatureResolved` and `FeatureUpdated` and post the value:
 
 ```typescript
 import { FeatureResolved, FeatureUpdated } from "@artisansdk/architect"
@@ -428,7 +465,7 @@ Route::middleware('auth')->post('/features', fn (Request $request) =>
     Feature::for($request->user())->activate($request->string('feature'), $request->input('value')));
 ```
 
-Listeners are not awaited, so a slow request never delays a feature check. A listener that throws becomes an unhandled rejection, which `ErrorsProvider` reports when it is booted. `sync()` dispatches no events, so values the server sent are not posted back to it.
+Listeners are not awaited, so a slow request never delays a feature check, and a failed post never fails a write. A listener that throws becomes an unhandled rejection, which `ErrorsProvider` reports when it is booted. `sync()` dispatches no events, so values the server sent are not posted back to it.
 
 ### Events
 
@@ -482,13 +519,14 @@ All contracts are exported from the package root and individual `feature/contrac
 | `FeatureDriver` (`Driver` in its subpath) | Defines `define`, `defined`, `getAll`, `get`, `set`, `setForAllScopes`, `delete`, and `purge`. |
 | `CanListStoredFeatures` | Optional `stored()` capability. Calling `Features.stored()` without it throws. |
 | `CanSetManyFeaturesForScopes` | Optional `setAll()` capability, receiving `{ feature, scope, value }` entries. Without it, `Features` calls `set()` for each entry. |
+| `CanSyncFeatures` | Optional `sync()` capability for values the server sent. `Features.sync()` uses it instead of `setAll()`, so a driver that saves writes can skip them. |
 | `DefinesFeaturesExternally` | Optional `definedFeaturesForScope()` capability used by `all()`. Otherwise, locally defined feature names are used. |
 | `ExtractsFeatures` | Maps a parsed response body to server-owned features (`features(body)`) and optionally their scope (`scope(body)`). Set with `Feature.extractFeaturesUsing()`, which also takes a plain `features(body)` function. |
 | `FeatureScopeable` | Converts an object through `toFeatureIdentifier(driverName)` before passing it to the driver and resolver. |
 | `FeatureScopeSerializable` | Supplies a stable string through `featureScopeSerialize()` for storage and cache keys. |
 | `HasFlushableCache` | Optional synchronous `flushCache()` hook, called after clearing the shared `Features` cache. |
 
-`FeatureStoreDriver` implements `FeatureDriver`, `CanListStoredFeatures`, and `CanSetManyFeaturesForScopes`. `FeatureRemoteDriver` extends it with `DefinesFeaturesExternally` and `HasFlushableCache`. `sync()` needs `CanListStoredFeatures` to find revoked features. Custom drivers can implement the other capabilities as needed. Unlike Laravel's database driver, this driver uses Architect's memory, local-storage, IndexedDB, or custom store adapters.
+`FeatureStoreDriver` implements `FeatureDriver`, `CanListStoredFeatures`, and `CanSetManyFeaturesForScopes`. `FeatureRemoteDriver` extends it with `CanSyncFeatures`, `DefinesFeaturesExternally` and `HasFlushableCache`. `sync()` needs `CanListStoredFeatures` to find revoked features. Custom drivers can implement the other capabilities as needed. Unlike Laravel's database driver, this driver uses Architect's memory, local-storage, IndexedDB, or custom store adapters.
 
 ### Object scopes
 

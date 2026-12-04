@@ -7,6 +7,7 @@ import { Signal } from "../support/signal"
 import Contract from "./contract"
 import type { CanListStoredFeatures } from "./contracts/can-list-stored-features"
 import type { CanSetManyFeaturesForScopes, FeatureUpdate } from "./contracts/can-set-many-features-for-scopes"
+import type { CanSyncFeatures } from "./contracts/can-sync-features"
 import type { DefinesFeaturesExternally } from "./contracts/defines-features-externally"
 import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import { type FeatureList, toFeatureValues } from "./contracts/extracts-features"
@@ -34,7 +35,13 @@ export interface FeatureOptions<TScope = string> {
 }
 
 type FeatureDriver = Driver &
-    Partial<CanListStoredFeatures & CanSetManyFeaturesForScopes & DefinesFeaturesExternally & HasFlushableCache>
+    Partial<
+        CanListStoredFeatures &
+            CanSetManyFeaturesForScopes &
+            CanSyncFeatures &
+            DefinesFeaturesExternally &
+            HasFlushableCache
+    >
 
 /**
  * Feature flags. A feature's first resolved value is persisted per scope,
@@ -308,6 +315,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
 
     /**
      * Set each value, dispatching `FeatureUpdated` unless the values came from the server.
+     * Server values go through the driver's `sync()` when it has one, so they are not saved back.
      */
     protected async write(features: FeatureUpdate[], notify: boolean): Promise<void> {
         const updates = features.map((update) => ({
@@ -315,7 +323,9 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
             scope: resolveScope(update.scope, this.driverName),
         }))
         try {
-            if (typeof this.driver.setAll === "function") {
+            if (!notify && typeof this.driver.sync === "function") {
+                await this.driver.sync(updates)
+            } else if (typeof this.driver.setAll === "function") {
                 await this.driver.setAll(updates)
             } else {
                 for (const { feature, scope, value } of updates) {

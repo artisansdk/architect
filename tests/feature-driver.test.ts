@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test"
+import type { FeatureUpdate } from "@/feature/contracts/can-set-many-features-for-scopes"
 import type { Driver } from "@/feature/contracts/driver"
 import type { FeatureList } from "@/feature/contracts/extracts-features"
 import type { FeatureScopeSerializable } from "@/feature/contracts/feature-scope-serializable"
@@ -276,5 +277,42 @@ describe("RemoteDriver", () => {
         expect(fetcher).toHaveBeenCalledWith("user:1")
         expect((await user.definedFeaturesForScope()).sort()).toEqual(["lottery", "scanner", "simulator"])
         expect(await user.all()).toEqual({ lottery: false, simulator: true, scanner: true })
+    })
+
+    test("a saver gets client decisions, never values the server sent", async () => {
+        const saver = mock(async (_updates: FeatureUpdate[]) => {})
+        const features = new Features(new RemoteDriver(new MemoryStoreAdapter(), async () => ["scanner"], saver))
+        features.define("variant", (_scope: string) => "b")
+        const user = features.for("user:1")
+
+        expect(await user.value("scanner")).toBe(true) // fetched
+        await user.sync({ simulator: true }) // sent in a response
+        expect(await user.value("variant")).toBe("b") // resolved on the client
+        expect(await user.value("variant")).toBe("b") // stored: not saved again
+        expect(await features.for(null).value("variant")).toBe(false) // null scope: not saved
+        await user.activate(["checkout", "beta"], "c")
+        await Bun.sleep(0)
+
+        expect(saver.mock.calls.map(([updates]) => updates)).toEqual([
+            [{ feature: "variant", scope: "user:1", value: "b" }],
+            [
+                { feature: "checkout", scope: "user:1", value: "c" },
+                { feature: "beta", scope: "user:1", value: "c" },
+            ],
+        ])
+    })
+
+    test("a failed save rejects the write after storing it locally", async () => {
+        const features = new Features(
+            new RemoteDriver(
+                new MemoryStoreAdapter(),
+                async () => [],
+                async () => {
+                    throw new Error("offline")
+                },
+            ),
+        ).define("beta", false)
+        await expect(features.for("user:1").activate("beta")).rejects.toThrow("offline")
+        expect(await features.for("user:1").active("beta")).toBe(true)
     })
 })

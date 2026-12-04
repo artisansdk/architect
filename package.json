@@ -428,6 +428,11 @@
             "bun": "./src/feature/contracts/can-set-many-features-for-scopes.ts",
             "default": "./dist/feature/contracts/can-set-many-features-for-scopes.js"
         },
+        "./feature/contracts/can-sync-features": {
+            "types": "./dist/feature/contracts/can-sync-features.d.ts",
+            "bun": "./src/feature/contracts/can-sync-features.ts",
+            "default": "./dist/feature/contracts/can-sync-features.js"
+        },
         "./feature/contracts/defines-features-externally": {
             "types": "./dist/feature/contracts/defines-features-externally.d.ts",
             "bun": "./src/feature/contracts/defines-features-externally.ts",
