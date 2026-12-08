@@ -4,15 +4,15 @@ import type Response from "../http/response"
 import type StoreManager from "../store/manager"
 import type { Signal } from "../support/signal"
 import type Contract from "./contract"
-import type { FeatureUpdate } from "./contracts/can-set-many-features-for-scopes"
 import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import type { ExtractsFeatures, FeatureList } from "./contracts/extracts-features"
+import type { FeatureUpdate } from "./contracts/sets-many-features-for-scopes"
 import StoreDriver from "./drivers/store"
 import JsonApiUserFeatures from "./extractors/json-api-user"
-import { Feature, type FeatureOptions, type Resolver, withShortcuts } from "./feature"
+import { Feature, type FeatureClass, type FeatureOptions, type Resolver, withShortcuts } from "./feature"
 
 /**
- * Feature stores by name, as in Pennant's `FeatureManager`. A store is created on first use,
+ * Feature stores by name. A store is created on first use,
  * from a driver registered with `extend()` or else the store driver of the same name.
  * Every other call goes to the default store, including shortcuts: `Feature.fooBar()` for a defined `"foo-bar"`.
  */
@@ -124,6 +124,13 @@ export default class FeatureManager {
         options?: FeatureOptions<TScope>,
     ): Feature {
         return this.store().define(name, resolver, options)
+    }
+
+    use<TScope = string>(
+        features: FeatureClass<TScope> | FeatureClass<TScope>[],
+        options?: FeatureOptions<TScope>,
+    ): Feature {
+        return this.store().use(features, options)
     }
 
     variant<TScope = string>(

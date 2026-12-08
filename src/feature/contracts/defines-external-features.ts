@@ -1,4 +1,4 @@
-export interface DefinesFeaturesExternally {
+export interface DefinesExternalFeatures {
     /**
      * Retrieve the feature names available to the given scope.
      */

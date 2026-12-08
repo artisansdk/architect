@@ -1,4 +1,4 @@
-export interface CanListStoredFeatures {
+export interface ListsStoredFeatures {
     /**
      * Get the names of all stored features.
      */

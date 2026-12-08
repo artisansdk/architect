@@ -4,7 +4,7 @@ export interface FeatureUpdate {
     value: unknown
 }
 
-export interface CanSetManyFeaturesForScopes {
+export interface SetsManyFeaturesForScopes {
     /**
      * Set multiple feature values for their respective scopes.
      */

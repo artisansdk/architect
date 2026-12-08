@@ -448,25 +448,25 @@
             "bun": "./src/feature/contracts/driver.ts",
             "default": "./dist/feature/contracts/driver.js"
         },
-        "./feature/contracts/can-list-stored-features": {
-            "types": "./dist/feature/contracts/can-list-stored-features.d.ts",
-            "bun": "./src/feature/contracts/can-list-stored-features.ts",
-            "default": "./dist/feature/contracts/can-list-stored-features.js"
+        "./feature/contracts/lists-stored-features": {
+            "types": "./dist/feature/contracts/lists-stored-features.d.ts",
+            "bun": "./src/feature/contracts/lists-stored-features.ts",
+            "default": "./dist/feature/contracts/lists-stored-features.js"
         },
-        "./feature/contracts/can-set-many-features-for-scopes": {
-            "types": "./dist/feature/contracts/can-set-many-features-for-scopes.d.ts",
-            "bun": "./src/feature/contracts/can-set-many-features-for-scopes.ts",
-            "default": "./dist/feature/contracts/can-set-many-features-for-scopes.js"
+        "./feature/contracts/sets-many-features-for-scopes": {
+            "types": "./dist/feature/contracts/sets-many-features-for-scopes.d.ts",
+            "bun": "./src/feature/contracts/sets-many-features-for-scopes.ts",
+            "default": "./dist/feature/contracts/sets-many-features-for-scopes.js"
         },
-        "./feature/contracts/can-sync-features": {
-            "types": "./dist/feature/contracts/can-sync-features.d.ts",
-            "bun": "./src/feature/contracts/can-sync-features.ts",
-            "default": "./dist/feature/contracts/can-sync-features.js"
+        "./feature/contracts/syncs-features": {
+            "types": "./dist/feature/contracts/syncs-features.d.ts",
+            "bun": "./src/feature/contracts/syncs-features.ts",
+            "default": "./dist/feature/contracts/syncs-features.js"
         },
-        "./feature/contracts/defines-features-externally": {
-            "types": "./dist/feature/contracts/defines-features-externally.d.ts",
-            "bun": "./src/feature/contracts/defines-features-externally.ts",
-            "default": "./dist/feature/contracts/defines-features-externally.js"
+        "./feature/contracts/defines-external-features": {
+            "types": "./dist/feature/contracts/defines-external-features.d.ts",
+            "bun": "./src/feature/contracts/defines-external-features.ts",
+            "default": "./dist/feature/contracts/defines-external-features.js"
         },
         "./feature/contracts/feature-scope-serializable": {
             "types": "./dist/feature/contracts/feature-scope-serializable.d.ts",
@@ -487,6 +487,31 @@
             "types": "./dist/feature/drivers/store.d.ts",
             "bun": "./src/feature/drivers/store.ts",
             "default": "./dist/feature/drivers/store.js"
+        },
+        "./feature/events/all-purged": {
+            "types": "./dist/feature/events/all-purged.d.ts",
+            "bun": "./src/feature/events/all-purged.ts",
+            "default": "./dist/feature/events/all-purged.js"
+        },
+        "./feature/events/deleted": {
+            "types": "./dist/feature/events/deleted.d.ts",
+            "bun": "./src/feature/events/deleted.ts",
+            "default": "./dist/feature/events/deleted.js"
+        },
+        "./feature/events/resolved": {
+            "types": "./dist/feature/events/resolved.d.ts",
+            "bun": "./src/feature/events/resolved.ts",
+            "default": "./dist/feature/events/resolved.js"
+        },
+        "./feature/events/updated": {
+            "types": "./dist/feature/events/updated.d.ts",
+            "bun": "./src/feature/events/updated.ts",
+            "default": "./dist/feature/events/updated.js"
+        },
+        "./feature/events/updated-for-all-scopes": {
+            "types": "./dist/feature/events/updated-for-all-scopes.d.ts",
+            "bun": "./src/feature/events/updated-for-all-scopes.ts",
+            "default": "./dist/feature/events/updated-for-all-scopes.js"
         }
     },
     "dependencies": {

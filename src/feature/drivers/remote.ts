@@ -1,9 +1,9 @@
 import type { Adapter } from "../../store/adapters/contract"
-import type { FeatureUpdate } from "../contracts/can-set-many-features-for-scopes"
-import type { CanSyncFeatures } from "../contracts/can-sync-features"
-import type { DefinesFeaturesExternally } from "../contracts/defines-features-externally"
+import type { DefinesExternalFeatures } from "../contracts/defines-external-features"
 import { type FeatureList, toFeatureValues } from "../contracts/extracts-features"
 import type { HasFlushableCache } from "../contracts/has-flushable-cache"
+import type { FeatureUpdate } from "../contracts/sets-many-features-for-scopes"
+import type { SyncsFeatures } from "../contracts/syncs-features"
 import { serializeScope } from "../scope"
 import StoreDriver from "./store"
 
@@ -18,8 +18,8 @@ export type Fetcher = (scope: unknown) => Promise<FeatureList>
 export type Saver = (updates: FeatureUpdate[]) => Promise<void>
 
 /**
- * A store driver whose server-owned features come from an endpoint (e.g. Laravel Pennant's
- * `Feature::for($user)->all()`). Each scope is fetched once per session, before its first check;
+ * A store driver whose server-owned features come from an endpoint.
+ * Each scope is fetched once per session, before its first check;
  * sent values overwrite stored ones, and stored features the server stops sending read `false`
  * unless defined locally. When the fetch fails, stored and local values are used and the next check retries.
  * `flushCache()` refetches.
@@ -31,7 +31,7 @@ export type Saver = (updates: FeatureUpdate[]) => Promise<void>
  */
 export default class RemoteDriver
     extends StoreDriver
-    implements CanSyncFeatures, DefinesFeaturesExternally, HasFlushableCache
+    implements SyncsFeatures, DefinesExternalFeatures, HasFlushableCache
 {
     protected fetched = new Map<string, Promise<Record<string, unknown> | null>>()
 

@@ -1,5 +1,5 @@
 /**
- * A weighted draw. `odds(chances, outOf)` is Pennant's `Lottery`: wins `chances` in `outOf`.
+ * A weighted draw. `odds(chances, outOf)` wins `chances` in `outOf`.
  * `pick()` draws one of several values by weight.
  *
  * `draw()` is random; `draw(seed)` hashes the seed, so the same seed always draws the same value.

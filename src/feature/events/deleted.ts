@@ -3,7 +3,7 @@ import { Dispatchable } from "../../events/concerns/dispatchable"
 /**
  * A scope's stored value was dropped by `forget()`. Revocations by `sync()` dispatch none.
  */
-export default class FeatureDeleted extends Dispatchable {
+export default class Deleted extends Dispatchable {
     static label = "feature.deleted"
 
     constructor(

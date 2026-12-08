@@ -3,20 +3,20 @@ import type { Bus } from "../events/bus"
 import { getContainer, make } from "../foundation/container"
 import Lottery from "../lottery/lottery"
 import { Signal } from "../support/signal"
-import { camel } from "../support/str"
+import { camel, lcfirst } from "../support/str"
 import Contract from "./contract"
-import type { CanListStoredFeatures } from "./contracts/can-list-stored-features"
-import type { CanSetManyFeaturesForScopes, FeatureUpdate } from "./contracts/can-set-many-features-for-scopes"
-import type { CanSyncFeatures } from "./contracts/can-sync-features"
-import type { DefinesFeaturesExternally } from "./contracts/defines-features-externally"
+import type { DefinesExternalFeatures } from "./contracts/defines-external-features"
 import type { Driver, FeatureScopes, FeatureValues } from "./contracts/driver"
 import { type FeatureList, toFeatureValues } from "./contracts/extracts-features"
 import type { HasFlushableCache } from "./contracts/has-flushable-cache"
-import AllFeaturesPurged from "./events/all-features-purged"
-import FeatureDeleted from "./events/feature-deleted"
-import FeatureResolved from "./events/feature-resolved"
-import FeatureUpdated from "./events/feature-updated"
-import FeatureUpdatedForAllScopes from "./events/feature-updated-for-all-scopes"
+import type { ListsStoredFeatures } from "./contracts/lists-stored-features"
+import type { FeatureUpdate, SetsManyFeaturesForScopes } from "./contracts/sets-many-features-for-scopes"
+import type { SyncsFeatures } from "./contracts/syncs-features"
+import AllPurged from "./events/all-purged"
+import Deleted from "./events/deleted"
+import Resolved from "./events/resolved"
+import Updated from "./events/updated"
+import UpdatedForAllScopes from "./events/updated-for-all-scopes"
 import { resolveScope, serializeScope } from "./scope"
 
 export type Resolver<T = unknown, TScope = string> =
@@ -24,6 +24,9 @@ export type Resolver<T = unknown, TScope = string> =
     | ((scope: TScope, feature: string) => T | Promise<T>)
     | Contract<TScope>
     | Lottery
+
+/** A feature class, or an instance of one, for `use()`. */
+export type FeatureClass<TScope = string> = Contract<TScope> | Class<Contract<TScope>>
 
 type Before = (scope: unknown, feature: string) => unknown
 
@@ -43,7 +46,7 @@ export function withShortcuts<T extends object>(target: T, store: () => Feature)
         get(target, prop, receiver) {
             if (typeof prop !== "string" || prop in target) return Reflect.get(target, prop, receiver)
             const features = store()
-            const name = features.defined().find((name) => camel(name) === prop)
+            const name = features.defined().find((name) => name === prop || camel(name) === prop)
             return name === undefined ? undefined : () => features.active(name)
         },
     })
@@ -51,18 +54,14 @@ export function withShortcuts<T extends object>(target: T, store: () => Feature)
 
 type FeatureDriver = Driver &
     Partial<
-        CanListStoredFeatures &
-            CanSetManyFeaturesForScopes &
-            CanSyncFeatures &
-            DefinesFeaturesExternally &
-            HasFlushableCache
+        ListsStoredFeatures & SetsManyFeaturesForScopes & SyncsFeatures & DefinesExternalFeatures & HasFlushableCache
     >
 
 /**
  * Feature flags. A feature's first resolved value is persisted per scope,
  * so a random A/B assignment stays sticky. Unknown features are `false` and never stored.
  */
-export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScopes, HasFlushableCache {
+export class Feature implements ListsStoredFeatures, SetsManyFeaturesForScopes, HasFlushableCache {
     protected driver: FeatureDriver
     protected scope?: unknown[]
     protected definitions: Map<string, Resolver>
@@ -121,7 +120,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
             let value = await resolve(scope)
             if (value instanceof Lottery) value = this.draw(value, name, scope)
             value ??= false
-            this.dispatch(new FeatureResolved(name, scope, value))
+            this.dispatch(new Resolved(name, scope, value))
             return value
         })
         const before = options.before ?? (resolver instanceof Contract ? resolver.before?.bind(resolver) : undefined)
@@ -129,6 +128,22 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         else this.befores.delete(name)
         this.flush(name)
         this.changed()
+        return this
+    }
+
+    /**
+     * Define feature classes, instances of them, or an array of either. A class is made from the
+     * container. Each feature names itself: `use(ModernUi)` is `define("modernUi", Feature.instance(ModernUi))`
+     * unless the class sets `name`. Its `before()` runs like `options.before`; `options` apply to each feature.
+     */
+    use<TScope = string>(
+        features: FeatureClass<TScope> | FeatureClass<TScope>[],
+        options?: FeatureOptions<TScope>,
+    ): this {
+        for (const item of Array.isArray(features) ? features : [features]) {
+            const feature = item instanceof Contract ? item : make(item)
+            this.define(feature.name ?? lcfirst(feature.constructor.name), feature, options)
+        }
         return this
     }
 
@@ -356,8 +371,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
                 }
             }
             if (notify)
-                for (const { feature, scope, value } of updates)
-                    this.dispatch(new FeatureUpdated(feature, scope, value))
+                for (const { feature, scope, value } of updates) this.dispatch(new Updated(feature, scope, value))
         } finally {
             for (const { feature, scope } of updates) this.pending.delete(this.key(feature, scope))
             this.changed()
@@ -388,7 +402,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         for (const name of Array.isArray(names) ? names : [names]) {
             try {
                 await this.driver.setForAllScopes(name, value)
-                this.dispatch(new FeatureUpdatedForAllScopes(name, value))
+                this.dispatch(new UpdatedForAllScopes(name, value))
             } finally {
                 this.flush(name)
                 this.changed()
@@ -417,7 +431,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
                 for (const scope of scopes) {
                     try {
                         await this.driver.delete(name, scope)
-                        if (notify) this.dispatch(new FeatureDeleted(name, scope))
+                        if (notify) this.dispatch(new Deleted(name, scope))
                     } finally {
                         this.pending.delete(this.key(name, scope))
                     }
@@ -435,7 +449,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
         const features = names == null ? null : Array.isArray(names) ? names : [names]
         try {
             await this.driver.purge(features)
-            this.dispatch(new AllFeaturesPurged(features))
+            this.dispatch(new AllPurged(features))
         } finally {
             if (features === null) this.pending.clear()
             else for (const name of features) this.flush(name)
@@ -466,7 +480,7 @@ export class Feature implements CanListStoredFeatures, CanSetManyFeaturesForScop
     }
 
     /**
-     * The scopes given to `for()`, or the default scope. As in Pennant, `for([])` is the null scope.
+     * The scopes given to `for()`, or the default scope. `for([])` is the null scope.
      */
     protected scopes(): unknown[] {
         if (this.scope) return this.scope.length ? this.scope : [null]

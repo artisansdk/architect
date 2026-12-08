@@ -4,11 +4,11 @@ import BuiltinContainer from "@/container/adapters/builtin"
 import { Bus } from "@/events/bus"
 import FeatureContract from "@/feature/contract"
 import StoreDriver from "@/feature/drivers/store"
-import AllFeaturesPurged from "@/feature/events/all-features-purged"
-import FeatureDeleted from "@/feature/events/feature-deleted"
-import FeatureResolved from "@/feature/events/feature-resolved"
-import FeatureUpdated from "@/feature/events/feature-updated"
-import FeatureUpdatedForAllScopes from "@/feature/events/feature-updated-for-all-scopes"
+import AllFeaturesPurged from "@/feature/events/all-purged"
+import FeatureDeleted from "@/feature/events/deleted"
+import FeatureResolved from "@/feature/events/resolved"
+import FeatureUpdated from "@/feature/events/updated"
+import FeatureUpdatedForAllScopes from "@/feature/events/updated-for-all-scopes"
 import { Feature as Features } from "@/feature/feature"
 import FeatureManager from "@/feature/manager"
 import { FeatureProvider } from "@/feature/provider"
@@ -100,6 +100,28 @@ describe("Features", () => {
         features.define("scoped", definition, { before: (scope: string) => scope === "user:1" })
         expect(await features.for(null).value("scoped")).toBe(false)
         expect(await features.for("user:1").value("scoped")).toBe(true)
+    })
+
+    test("use() names a feature class by its name property or class name with a lowercase first letter", async () => {
+        class ModernUi extends FeatureContract {
+            resolve = () => "modern"
+        }
+        class NewAPI extends FeatureContract {
+            resolve = () => "new"
+        }
+        class Beta extends FeatureContract {
+            readonly name = "beta-program"
+            resolve = () => "beta"
+        }
+        setContainer(new BuiltinContainer())
+        const features = new Features(new StoreDriver(new MemoryStoreAdapter()))
+            .use([ModernUi, NewAPI])
+            .use(new Beta(), { before: () => "early" })
+        expect(features.defined()).toEqual(["modernUi", "newAPI", "beta-program"])
+        expect(await features.value("modernUi")).toBe("modern")
+        expect(await features.value("newAPI")).toBe("new")
+        expect(await features.value("beta-program")).toBe("early")
+        setContainer(null)
     })
 
     test("a class's resolve() may return a Lottery, seeded by feature and scope like a lottery definition", async () => {
@@ -371,8 +393,11 @@ describe("FeatureProvider + Feature facade", () => {
         Feature.define("modern-ui", (scope: string) => scope === "user:1")
         Feature.define("dark_mode", true)
         Feature.define("active", false) // members win over shortcuts
+        Feature.define("newAPI", true)
 
         expect(await Feature.darkMode()).toBe(true)
+        expect(await Feature.newAPI()).toBe(true)
+        expect(await Feature.newApi()).toBe(true)
         expect(await Feature.for("user:1").modernUi()).toBe(true)
         expect(await Feature.for("user:2").modernUi()).toBe(false)
         expect(await Feature.active("dark_mode")).toBe(true)

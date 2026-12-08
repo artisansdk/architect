@@ -1,13 +1,13 @@
 import type { Adapter } from "../../store/adapters/contract"
-import type { CanListStoredFeatures } from "../contracts/can-list-stored-features"
-import type { CanSetManyFeaturesForScopes, FeatureUpdate } from "../contracts/can-set-many-features-for-scopes"
 import type { Driver, FeatureScopes, FeatureValues, ScopedResolver } from "../contracts/driver"
+import type { ListsStoredFeatures } from "../contracts/lists-stored-features"
+import type { FeatureUpdate, SetsManyFeaturesForScopes } from "../contracts/sets-many-features-for-scopes"
 import { serializeScope } from "../scope"
 
 /**
  * A feature driver backed by any Architect store adapter.
  */
-export default class StoreDriver implements Driver, CanListStoredFeatures, CanSetManyFeaturesForScopes {
+export default class StoreDriver implements Driver, ListsStoredFeatures, SetsManyFeaturesForScopes {
     protected definitions = new Map<string, ScopedResolver>()
     protected pending = new Map<string, Promise<unknown>>()
 

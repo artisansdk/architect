@@ -3,7 +3,7 @@ import { Dispatchable } from "../../events/concerns/dispatchable"
 /**
  * A value was set for a scope by `activate()`, `deactivate()` or `setAll()`. `sync()` dispatches none.
  */
-export default class FeatureUpdated extends Dispatchable {
+export default class Updated extends Dispatchable {
     static label = "feature.updated"
 
     constructor(
