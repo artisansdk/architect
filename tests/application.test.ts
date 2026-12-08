@@ -442,6 +442,31 @@ describe("Application", () => {
         expect(running.container.get<string>("beta")).toBe("b")
     })
 
+    test("when and unless register conditionally", () => {
+        ;(globalThis as { window: { addEventListener: (event: string, cb: () => void) => void } }).window = {
+            addEventListener: () => {},
+        }
+
+        const running = Application.configure("./")
+            .when(true, (app) => app.use({ a: { on: 1 } }))
+            .when(
+                () => false,
+                (app) => app.use({ b: { on: 1 } }),
+            )
+            .unless(false, (app) => app.use({ c: { on: 1 } }))
+            .unless(
+                () => true,
+                (app) => app.use({ d: { on: 1 } }),
+            )
+            .run()
+
+        const config = running.container.get<ConfigRepository>("config")
+        expect(config.get("a.on")).toBe(1)
+        expect(config.get("b")).toBeNull()
+        expect(config.get("c.on")).toBe(1)
+        expect(config.get("d")).toBeNull()
+    })
+
     test("use still rejects plain functions", () => {
         expect(() => Application.configure("./").use(() => {})).toThrow("cannot accept a plain function")
     })

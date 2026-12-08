@@ -20,6 +20,19 @@ The rule is simple: anything that is (or produces) a **ServiceProvider** is regi
 
 `Application.use()` is a static entry point that creates an application with default options, so you only need `configure()` when you want to change them.
 
+## Conditional registration with `when()` and `unless()`
+
+`when()` runs its callback only when the condition is truthy; `unless()` only when it is falsy. The callback receives the application, so you keep chaining `use()` inside it:
+
+```typescript
+const application = Application
+  .use(defaultProviders)
+  .when(import.meta.env.DEV, (app) => app.use(DebugProvider))
+  .unless(() => navigator.webdriver, (app) => app.use(AnalyticsProvider))
+```
+
+A function condition is called with the application and judged by what it returns. Both methods return the application, so the chain continues either way.
+
 ## Configuration
 
 `Application.configure()` accepts an options object and returns the same builder:
