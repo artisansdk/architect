@@ -138,6 +138,16 @@
             "bun": "./src/support/facades/scheduler.ts",
             "default": "./dist/support/facades/scheduler.js"
         },
+        "./facades/feature": {
+            "types": "./dist/support/facades/feature.d.ts",
+            "bun": "./src/support/facades/feature.ts",
+            "default": "./dist/support/facades/feature.js"
+        },
+        "./facades/lottery": {
+            "types": "./dist/support/facades/lottery.d.ts",
+            "bun": "./src/support/facades/lottery.ts",
+            "default": "./dist/support/facades/lottery.js"
+        },
         "./encryption": {
             "types": "./dist/encryption/index.d.ts",
             "bun": "./src/encryption/index.ts",
@@ -207,6 +217,16 @@
             "types": "./dist/scheduler/provider.d.ts",
             "bun": "./src/scheduler/provider.ts",
             "default": "./dist/scheduler/provider.js"
+        },
+        "./feature/feature": {
+            "types": "./dist/feature/feature.d.ts",
+            "bun": "./src/feature/feature.ts",
+            "default": "./dist/feature/feature.js"
+        },
+        "./feature/provider": {
+            "types": "./dist/feature/provider.d.ts",
+            "bun": "./src/feature/provider.ts",
+            "default": "./dist/feature/provider.js"
         },
         "./log/contract": {
             "types": "./dist/log/contract.d.ts",
@@ -412,6 +432,86 @@
             "types": "./dist/support/facades/facade.d.ts",
             "bun": "./src/support/facades/facade.ts",
             "default": "./dist/support/facades/facade.js"
+        },
+        "./feature/contract": {
+            "types": "./dist/feature/contract.d.ts",
+            "bun": "./src/feature/contract.ts",
+            "default": "./dist/feature/contract.js"
+        },
+        "./feature/contracts/extracts-features": {
+            "types": "./dist/feature/contracts/extracts-features.d.ts",
+            "bun": "./src/feature/contracts/extracts-features.ts",
+            "default": "./dist/feature/contracts/extracts-features.js"
+        },
+        "./feature/contracts/driver": {
+            "types": "./dist/feature/contracts/driver.d.ts",
+            "bun": "./src/feature/contracts/driver.ts",
+            "default": "./dist/feature/contracts/driver.js"
+        },
+        "./feature/contracts/lists-stored-features": {
+            "types": "./dist/feature/contracts/lists-stored-features.d.ts",
+            "bun": "./src/feature/contracts/lists-stored-features.ts",
+            "default": "./dist/feature/contracts/lists-stored-features.js"
+        },
+        "./feature/contracts/sets-many-features-for-scopes": {
+            "types": "./dist/feature/contracts/sets-many-features-for-scopes.d.ts",
+            "bun": "./src/feature/contracts/sets-many-features-for-scopes.ts",
+            "default": "./dist/feature/contracts/sets-many-features-for-scopes.js"
+        },
+        "./feature/contracts/syncs-features": {
+            "types": "./dist/feature/contracts/syncs-features.d.ts",
+            "bun": "./src/feature/contracts/syncs-features.ts",
+            "default": "./dist/feature/contracts/syncs-features.js"
+        },
+        "./feature/contracts/defines-external-features": {
+            "types": "./dist/feature/contracts/defines-external-features.d.ts",
+            "bun": "./src/feature/contracts/defines-external-features.ts",
+            "default": "./dist/feature/contracts/defines-external-features.js"
+        },
+        "./feature/contracts/feature-scope-serializable": {
+            "types": "./dist/feature/contracts/feature-scope-serializable.d.ts",
+            "bun": "./src/feature/contracts/feature-scope-serializable.ts",
+            "default": "./dist/feature/contracts/feature-scope-serializable.js"
+        },
+        "./feature/contracts/feature-scopeable": {
+            "types": "./dist/feature/contracts/feature-scopeable.d.ts",
+            "bun": "./src/feature/contracts/feature-scopeable.ts",
+            "default": "./dist/feature/contracts/feature-scopeable.js"
+        },
+        "./feature/contracts/has-flushable-cache": {
+            "types": "./dist/feature/contracts/has-flushable-cache.d.ts",
+            "bun": "./src/feature/contracts/has-flushable-cache.ts",
+            "default": "./dist/feature/contracts/has-flushable-cache.js"
+        },
+        "./feature/drivers/store": {
+            "types": "./dist/feature/drivers/store.d.ts",
+            "bun": "./src/feature/drivers/store.ts",
+            "default": "./dist/feature/drivers/store.js"
+        },
+        "./feature/events/all-purged": {
+            "types": "./dist/feature/events/all-purged.d.ts",
+            "bun": "./src/feature/events/all-purged.ts",
+            "default": "./dist/feature/events/all-purged.js"
+        },
+        "./feature/events/deleted": {
+            "types": "./dist/feature/events/deleted.d.ts",
+            "bun": "./src/feature/events/deleted.ts",
+            "default": "./dist/feature/events/deleted.js"
+        },
+        "./feature/events/resolved": {
+            "types": "./dist/feature/events/resolved.d.ts",
+            "bun": "./src/feature/events/resolved.ts",
+            "default": "./dist/feature/events/resolved.js"
+        },
+        "./feature/events/updated": {
+            "types": "./dist/feature/events/updated.d.ts",
+            "bun": "./src/feature/events/updated.ts",
+            "default": "./dist/feature/events/updated.js"
+        },
+        "./feature/events/updated-for-all-scopes": {
+            "types": "./dist/feature/events/updated-for-all-scopes.d.ts",
+            "bun": "./src/feature/events/updated-for-all-scopes.ts",
+            "default": "./dist/feature/events/updated-for-all-scopes.js"
         }
     },
     "dependencies": {
