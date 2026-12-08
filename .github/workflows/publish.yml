@@ -44,7 +44,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          # Trusted publishing (OIDC) needs npm >= 11.5.1; Node 24 ships it, Node 22 ships npm 10.
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Build package
@@ -61,8 +62,8 @@ jobs:
             echo "changed=false" >> $GITHUB_OUTPUT
           fi
 
+      # Authenticates through trusted publishing (the id-token permission above), not a token, and
+      # gets provenance automatically. 2FA-bypass tokens lose direct publishing around January 2027.
       - name: Publish
         if: steps.version.outputs.changed == 'true'
-        run: npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish
