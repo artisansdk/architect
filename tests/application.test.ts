@@ -5,6 +5,7 @@ import { Application } from "@/foundation/application"
 import { make, setContainer } from "@/foundation/container"
 import { mergeConfigureOptions } from "@/foundation/options"
 import { defaultProviders } from "@/index"
+import Lottery from "@/support/facades/lottery"
 import ServiceProvider from "@/support/service-provider"
 
 const reactContextValues = new Map<object, unknown>()
@@ -369,6 +370,16 @@ describe("Application", () => {
 
         expect(running.container.bound("log")).toBe(true)
         expect(running.container.bound("errors")).toBe(true)
+    })
+
+    test("the Lottery facade works with defaultProviders", () => {
+        ;(globalThis as { window: { addEventListener: (event: string, cb: () => void) => void } }).window = {
+            addEventListener: () => {},
+        }
+
+        Application.configure("./").use(defaultProviders).run()
+
+        expect(Lottery.odds(1, 1).draw()).toBe(true)
     })
 
     test("use treats a non-provider class as config", () => {

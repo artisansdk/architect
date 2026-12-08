@@ -128,7 +128,7 @@ boot() {
 
 ### Lotteries
 
-`rollout()` and `variant()` define features with a [`Lottery`](./lottery.md), which covers odds, weighted picks and how the scope seeds each draw.
+`rollout()` and `variant()` define features with a [`Lottery`](../utilities.md#lottery), which covers odds, weighted picks and how the scope seeds each draw.
 
 ### Variants
 

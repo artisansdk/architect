@@ -14,7 +14,7 @@ A **Facade** is a static proxy that forwards calls to a service resolved from th
 | `Log` | `LogManager` |
 | `Http` | `HttpFactory` |
 | `Feature` | `FeatureManager` (requires `FeatureProvider`) |
-| `Lottery` | `Lottery` class (requires `FeatureProvider`) |
+| `Lottery` | `Lottery` |
 | `Hash` | `HashManager` |
 | `Crypt` | `Encrypter` |
 

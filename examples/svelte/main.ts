@@ -9,7 +9,8 @@ const application = Application.configure({
     app: { name: "Simple Svelte" },
   },
 })
-  .withProviders([new CounterProvider(), new HeartbeatProvider()]);
+  .use(CounterProvider)
+  .use(HeartbeatProvider);
 
 const running = application.run();
 

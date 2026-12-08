@@ -2,7 +2,6 @@ import type ConfigRepository from "../config/repository"
 import type { Container } from "../container/contract"
 import type HttpFactory from "../http/factory"
 import type LogManager from "../log/manager"
-import Lottery from "../lottery/lottery"
 import type StoreManager from "../store/manager"
 import ServiceProvider from "../support/service-provider"
 import { Feature } from "./feature"
@@ -17,8 +16,6 @@ export class FeatureProvider extends ServiceProvider {
         container.singleton(FeatureManager, (c) => c.make<FeatureManager>("feature"))
 
         container.bind(Feature, (c) => c.make<FeatureManager>("feature").store())
-
-        container.instance("lottery", Lottery)
     }
 
     /**

@@ -28,7 +28,7 @@ Register it the same way as any other provider:
 
 ```typescript
 Application.configure()
-  .withProviders([new ReportingProvider()])
+  .use(ReportingProvider)
   .run()
 ```
 

@@ -11,7 +11,8 @@ const application = Application.configure({
         app: { name: "Simple Solid" },
     },
     })
-    .withProviders([new CounterProvider(), new HeartbeatProvider()]);
+    .use(CounterProvider)
+    .use(HeartbeatProvider);
 
 render(() => (
   <ContextProvider application={application}>

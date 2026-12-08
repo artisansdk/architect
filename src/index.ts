@@ -69,6 +69,7 @@ export { default as LogError } from "./log/error"
 export { default as LogManager } from "./log/manager"
 export { LogProvider } from "./log/provider"
 export { default as Lottery } from "./lottery/lottery"
+export { LotteryProvider } from "./lottery/provider"
 export type { default as Contract, RendererContext, RootComponent } from "./renderers/contract"
 export type { Contract as SchedulerContract } from "./scheduler/contract"
 export { SchedulerProvider } from "./scheduler/provider"
@@ -101,6 +102,7 @@ import { ErrorsProvider } from "./errors/provider"
 import { HashProvider } from "./hashing/provider"
 import { HttpProvider } from "./http/provider"
 import { LogProvider } from "./log/provider"
+import { LotteryProvider } from "./lottery/provider"
 import { StoreProvider } from "./store/provider"
 import type ServiceProvider from "./support/service-provider"
 
@@ -111,5 +113,6 @@ export const defaultProviders: ServiceProvider[] = [
     new HashProvider(),
     new EncryptionProvider(),
     new HttpProvider(),
+    new LotteryProvider(),
     new ErrorsProvider(),
 ]

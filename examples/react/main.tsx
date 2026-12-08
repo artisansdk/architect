@@ -16,11 +16,9 @@ const application = Application.configure({
             },
         },
     })
-    .withProviders([
-        new Counter(),
-        new Heartbeat(),
-        new Menus(),
-    ]);
+    .use(Counter)
+    .use(Heartbeat)
+    .use(Menus);
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 root.render(createElement(ContextProvider, { application }, createElement(App)));

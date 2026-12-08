@@ -7,7 +7,7 @@ Register it by including `StoreProvider` in your providers (or use the built-in 
 ```typescript
 import { Application, defaultProviders } from "@artisansdk/architect"
 
-Application.configure().withProviders(defaultProviders).run()
+Application.configure().use(defaultProviders).run()
 ```
 
 ## Basic usage

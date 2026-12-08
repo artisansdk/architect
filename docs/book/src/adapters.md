@@ -19,7 +19,7 @@ import { ContextProvider } from "@artisansdk/architect/react"
 import App from "./App"
 
 const app = Application.configure()
-  .withProviders([new AppProvider()])
+  .use(AppProvider)
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -41,7 +41,7 @@ import { ContextProvider } from "@artisansdk/architect/react"
 import App from "./App"
 
 const app = Application.configure()
-  .withProviders([new AppProvider()])
+  .use(AppProvider)
 
 const root = createRoot(document.getElementById("root")!)
 root.render(
@@ -113,7 +113,7 @@ import { ContextProvider } from "@artisansdk/architect/vue"
 import App from "./App.vue"
 
 const application = Application.configure()
-  .withProviders([new AppProvider()])
+  .use(AppProvider)
 
 createApp({
   render: () => h(ContextProvider, { application }, () => h(App)),
@@ -153,7 +153,7 @@ import { Application } from "@artisansdk/architect"
 import { ContextProvider } from "@artisansdk/architect/solid"
 
 const application = Application.configure()
-  .withProviders([new AppProvider()])
+  .use(AppProvider)
 
 render(
   () => <ContextProvider application={application}><App /></ContextProvider>,
@@ -176,7 +176,7 @@ import { Application } from "@artisansdk/architect"
 import App from "./App.svelte"
 
 const application = Application.configure()
-  .withProviders([new AppProvider()])
+  .use(AppProvider)
 
 const running = application.run()
 

@@ -50,11 +50,7 @@ const application = Application.configure({
 | `basePath` | `string` | Root path for config file discovery (default `"./"`) |
 | `container` | `{ factory?: (() => ContainerContract) \| null }` | Supply a factory to use a custom container implementation instead of the built-in one |
 
-`withProviders()` remains available and now accepts classes as well as instances:
-
-```typescript
-Application.configure().withProviders([AuthProvider, new ApiProvider()])
-```
+`withProviders([...])` remains available as a narrower form of `use()` that only accepts providers, but `use()` is preferred.
 
 ## Running
 

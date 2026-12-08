@@ -8,7 +8,8 @@ The **Scheduler** runs registered tasks on a fixed 1-second tick. Each task is c
 import { Application, defaultProviders, SchedulerProvider } from "@artisansdk/architect"
 
 Application.configure()
-  .withProviders([...defaultProviders, new SchedulerProvider()])
+  .use(defaultProviders)
+  .use(SchedulerProvider)
   .run()
 ```
 

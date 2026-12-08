@@ -12,10 +12,8 @@ const application = Application.configure({
         app: { name: "Simple Vue" },
     },
     })
-    .withProviders([
-        new Counter(), 
-        new Heartbeat()
-    ]);
+    .use(Counter)
+    .use(Heartbeat);
 
 createApp({
   render: () => h(ContextProvider, { application }, () => h(App)),

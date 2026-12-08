@@ -258,6 +258,11 @@
             "bun": "./src/log/drivers/stack.ts",
             "default": "./dist/log/drivers/stack.js"
         },
+        "./lottery/provider": {
+            "types": "./dist/lottery/provider.d.ts",
+            "bun": "./src/lottery/provider.ts",
+            "default": "./dist/lottery/provider.js"
+        },
         "./config/provider": {
             "types": "./dist/config/provider.d.ts",
             "bun": "./src/config/provider.ts",

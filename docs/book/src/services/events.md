@@ -8,7 +8,7 @@ Register it by including `EventsProvider` in your providers:
 import { Application, EventsProvider } from "@artisansdk/architect"
 
 Application.configure()
-  .withProviders([new EventsProvider()])
+  .use(EventsProvider)
   .run()
 ```
 

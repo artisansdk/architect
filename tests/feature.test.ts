@@ -16,6 +16,7 @@ import { setContainer } from "@/foundation/container"
 import type HttpFactory from "@/http/factory"
 import { HttpProvider } from "@/http/provider"
 import Lottery from "@/lottery/lottery"
+import { LotteryProvider } from "@/lottery/provider"
 import MemoryStoreAdapter from "@/store/adapters/memory"
 import type StoreManager from "@/store/manager"
 import { StoreProvider } from "@/store/provider"
@@ -338,6 +339,7 @@ describe("FeatureProvider + Feature facade", () => {
     function boot(config: Record<string, unknown> = {}) {
         const container = new BuiltinContainer()
         container.instance("config", new ConfigRepository(config))
+        new LotteryProvider().register(container)
         new StoreProvider().register(container)
         new FeatureProvider().register(container)
         setContainer(container)

@@ -67,7 +67,7 @@ Application.configure({
       redis: { url: "redis://localhost:6379" },
     },
   },
-}).withProviders([new RedisStoreProvider()])
+}).use(RedisStoreProvider)
 ```
 
 ## Custom Cache driver

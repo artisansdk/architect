@@ -16,7 +16,6 @@
   - [Hashing](./services/hashing.md)
   - [Http](./services/http.md)
   - [Logging](./services/log.md)
-  - [Lottery](./services/lottery.md)
   - [Scheduler](./services/scheduler.md)
   - [Store](./services/store.md)
 - [Facades](./facades.md)
