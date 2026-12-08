@@ -83,6 +83,21 @@ export class Application {
         return this
     }
 
+    /**
+     * Run `callback` with the application only when `condition` is truthy.
+     */
+    when(condition: unknown, callback: (app: this) => unknown): this {
+        if (typeof condition === "function" ? condition(this) : condition) callback(this)
+        return this
+    }
+
+    /**
+     * The inverse of when(): run `callback` only when `condition` is falsy.
+     */
+    unless(condition: unknown, callback: (app: this) => unknown): this {
+        return this.when(typeof condition === "function" ? !condition(this) : !condition, callback)
+    }
+
     protected createContainer(): Contract {
         return createRuntimeContainer(this.options.container)
     }
